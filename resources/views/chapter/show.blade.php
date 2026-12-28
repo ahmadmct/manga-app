@@ -132,6 +132,23 @@
     @endif
 </div>
 
+<!-- Auto-resume Toast -->
+<div id="resume-toast" class="fixed left-1/2 -translate-x-1/2 bottom-28 z-50 hidden max-w-sm w-[calc(100%-2rem)]">
+    <div class="glass border border-accent/40 rounded-2xl px-4 py-3 shadow-2xl shadow-black/50 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+            <p class="text-xs font-medium text-white">Melanjutkan dari posisi terakhir (<span id="resume-toast-percent">0</span>%)</p>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+            <button type="button" onclick="restartFromTop()" class="text-xs font-medium px-2.5 py-1 rounded-lg bg-dark-700 hover:bg-dark-600 text-accent-light border border-dark-500 transition-colors">
+                Ke awal
+            </button>
+            <button type="button" onclick="hideResumeToast()" class="text-slate-400 hover:text-white p-1" aria-label="Tutup">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+        </div>
+    </div>
+</div>
+
 <!-- Bottom Controls -->
 <div class="reader-controls glass fixed bottom-0 left-0 right-0 z-40 border-t border-purple-900/20 px-4 py-3" id="reader-controls">
     <div class="max-w-3xl mx-auto">
@@ -179,11 +196,19 @@
 @push('scripts')
 <script>
     const totalPages = {{ count($images) }};
+    const savedProgress = {{ (int) ($savedProgress ?? 0) }};
     const requestedImages = new Set();
     const loadedImages = new Set();
     const imageAttempts = new Map();
     let autoHideTimer = null;
     let controlsVisible = true;
+    let currentProgress = 0;
+    let lastSavedProgress = savedProgress;
+    let saveProgressTimer = null;
+    let resumeToastTimer = null;
+    let resumeActive = savedProgress >= 3 && savedProgress < 96 && totalPages > 0;
+    let resumeStabilizeUntil = 0;
+    let programmaticScrollUntil = 0;
 
     const topBar     = document.getElementById('reader-top-bar');
     const bottomBar  = document.getElementById('reader-controls');
@@ -268,6 +293,10 @@
         loadedImages.add(index);
         if (img) img.classList.add('loaded');
         if (skeleton) skeleton.style.display = 'none';
+
+        if (resumeActive && Date.now() < resumeStabilizeUntil) {
+            applyResumeScroll();
+        }
     }
 
     function imageError(index) {
@@ -307,21 +336,94 @@
     [0, 1, 2].forEach(i => loadImage(i));
 
     // ── Scroll progress ──
+    function computeProgress() {
+        const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        return docHeight > 0 ? Math.max(0, Math.min(100, (scrollTop / docHeight) * 100)) : 0;
+    }
+
     function updateProgress() {
-        const scrollTop  = window.pageYOffset || document.documentElement.scrollTop;
-        const docHeight  = document.documentElement.scrollHeight - window.innerHeight;
-        const progress   = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
+        const progress = computeProgress();
+        currentProgress = progress;
 
         document.getElementById('progress-bar').style.width   = progress + '%';
         document.getElementById('progress-fill').style.width  = progress + '%';
-        document.getElementById('current-page').textContent   = Math.max(1, Math.ceil((progress / 100) * totalPages));
+        document.getElementById('current-page').textContent   = totalPages > 0 ? Math.max(1, Math.ceil((progress / 100) * totalPages)) : 0;
 
         if (progress >= 70) {
             preloadNextChapter();
         }
+
+        if (!resumeActive && Math.abs(progress - lastSavedProgress) >= 2) {
+            scheduleSaveProgress();
+        }
     }
 
-    window.addEventListener('scroll', updateProgress, { passive: true });
+    window.addEventListener('scroll', () => {
+        if (resumeActive && Date.now() > programmaticScrollUntil && Date.now() > resumeStabilizeUntil) {
+            resumeActive = false;
+        }
+        updateProgress();
+    }, { passive: true });
+
+    // Cancel auto-resume adjustments immediately on manual interaction
+    ['wheel', 'touchmove', 'pointerdown'].forEach(evt => {
+        window.addEventListener(evt, () => {
+            if (resumeActive) {
+                resumeActive = false;
+                resumeStabilizeUntil = 0;
+            }
+        }, { passive: true });
+    });
+
+    // ── Auto-resume scroll position ──
+    const resumeToast = document.getElementById('resume-toast');
+    const resumePercentEl = document.getElementById('resume-toast-percent');
+
+    function applyResumeScroll() {
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        if (docHeight <= 0) return;
+        const targetY = Math.round((savedProgress / 100) * docHeight);
+        programmaticScrollUntil = Date.now() + 250;
+        window.scrollTo({ top: targetY, behavior: 'instant' });
+        currentProgress = savedProgress;
+        updateProgress();
+    }
+
+    function showResumeToast() {
+        if (!resumeToast || !resumePercentEl) return;
+        resumePercentEl.textContent = String(Math.round(savedProgress));
+        resumeToast.classList.remove('hidden');
+        clearTimeout(resumeToastTimer);
+        resumeToastTimer = setTimeout(hideResumeToast, 6500);
+    }
+
+    function hideResumeToast() {
+        if (resumeToast) resumeToast.classList.add('hidden');
+        clearTimeout(resumeToastTimer);
+    }
+
+    function restartFromTop() {
+        resumeActive = false;
+        resumeStabilizeUntil = 0;
+        hideResumeToast();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        currentProgress = 0;
+        lastSavedProgress = 0;
+        sendHistoryProgress(0, false);
+    }
+
+    if (resumeActive) {
+        resumeStabilizeUntil = Date.now() + 2500;
+        showResumeToast();
+        requestAnimationFrame(() => {
+            applyResumeScroll();
+            setTimeout(() => { if (resumeActive) applyResumeScroll(); }, 350);
+            setTimeout(() => { if (resumeActive) applyResumeScroll(); }, 1000);
+        });
+    } else {
+        updateProgress();
+    }
 
     // ── Smart Next Chapter Preloading ──
     const nextChapterUrl = "{{ $nextSlug ? route('chapter.show', $nextSlug) : '' }}";
@@ -376,6 +478,10 @@
 
     // ── Keyboard shortcuts ──
     document.addEventListener('keydown', e => {
+        if (['ArrowDown', 'PageDown', 'ArrowUp', 'PageUp'].includes(e.key) && resumeActive) {
+            resumeActive = false;
+            resumeStabilizeUntil = 0;
+        }
         if (e.key === 'ArrowDown' || e.key === 'PageDown') {
             window.scrollBy({ top: window.innerHeight * 0.8, behavior: 'smooth' });
         } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
@@ -386,7 +492,15 @@
     });
 
     // ── Save reading progress ──
-    window.addEventListener('beforeunload', () => {
+    const historyPayloadBase = {
+        chapter_slug: @json($chapterSlug),
+        chapter_title: @json($chapterTitle),
+        manga_slug: @json($mangaSlug),
+    };
+
+    function sendHistoryProgress(progressValue, useKeepalive = false) {
+        const rounded = Math.max(0, Math.min(100, Math.round(progressValue)));
+        lastSavedProgress = rounded;
         fetch('{{ route("history.add", [], false) }}', {
             method: 'POST',
             credentials: 'same-origin',
@@ -395,12 +509,39 @@
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
             },
             body: JSON.stringify({
-                chapter_slug: '{{ $chapterSlug }}',
-                chapter_title: '{{ addslashes($chapterTitle) }}',
-                manga_slug: '{{ $mangaSlug }}'
+                ...historyPayloadBase,
+                progress: rounded,
             }),
-            keepalive: true
-        });
+            keepalive: useKeepalive
+        }).catch(() => {});
+    }
+
+    function scheduleSaveProgress() {
+        if (saveProgressTimer) return;
+        saveProgressTimer = setTimeout(() => {
+            saveProgressTimer = null;
+            if (!resumeActive) {
+                sendHistoryProgress(currentProgress, false);
+            }
+        }, 3000);
+    }
+
+    function flushReadingProgress() {
+        if (saveProgressTimer) {
+            clearTimeout(saveProgressTimer);
+            saveProgressTimer = null;
+        }
+        // Avoid overwriting existing saved progress with 0 during initial auto-resume window
+        if (resumeActive && currentProgress < 2) return;
+        sendHistoryProgress(currentProgress, true);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            flushReadingProgress();
+        }
     });
+    window.addEventListener('pagehide', flushReadingProgress);
+    window.addEventListener('beforeunload', flushReadingProgress);
 </script>
 @endpush

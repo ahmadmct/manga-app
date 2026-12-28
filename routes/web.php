@@ -56,11 +56,13 @@ Route::get('/genre/{genre}', [MangaController::class, 'genre'])->name('manga.gen
 
 // Bookmarks (session-based)
 Route::post('/bookmarks/toggle', [BookmarkController::class, 'toggle'])->name('bookmarks.toggle');
+Route::post('/bookmarks/status', [BookmarkController::class, 'updateStatus'])->name('bookmarks.status');
 Route::get('/bookmarks', [BookmarkController::class, 'index'])->name('bookmarks.index');
 Route::get('/bookmarks/unread-counts', [BookmarkController::class, 'unreadCounts'])->name('bookmarks.unread_counts');
 
 // History
 Route::post('/history/add', [BookmarkController::class, 'addHistory'])->name('history.add');
+Route::post('/history/mark-all-read', [BookmarkController::class, 'markAllRead'])->name('history.mark_all_read');
 Route::get('/history', [BookmarkController::class, 'history'])->name('history.index');
 });
 

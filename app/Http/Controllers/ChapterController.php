@@ -52,10 +52,10 @@ class ChapterController extends Controller
             ]);
         }
 
-        // Save to reading history (only on actual page view)
-        $this->saveToHistory($chapterSlug, $chapterTitle, $mangaSlug);
+        // Save to reading history (only on actual page view) and preserve prior scroll progress
+        $savedProgress = $this->saveToHistory($chapterSlug, $chapterTitle, $mangaSlug);
 
-        return view('chapter.show', compact('chapter', 'images', 'chapterSlug', 'chapterTitle', 'mangaSlug', 'prevSlug', 'nextSlug'));
+        return view('chapter.show', compact('chapter', 'images', 'chapterSlug', 'chapterTitle', 'mangaSlug', 'prevSlug', 'nextSlug', 'savedProgress'));
     }
 
     private function extractMangaSlug(string $chapterSlug): string
@@ -115,35 +115,54 @@ class ChapterController extends Controller
         return $candidate;
     }
 
-    private function saveToHistory(string $chapterSlug, string $chapterTitle, string $mangaSlug): void
+    private function saveToHistory(string $chapterSlug, string $chapterTitle, string $mangaSlug): int
     {
         $history = session('reading_history', []);
+        $savedProgress = 0;
+
+        foreach ($history as $item) {
+            if (is_array($item) && trim((string) ($item['chapter_slug'] ?? ''), '/') === $chapterSlug) {
+                $savedProgress = max(0, min(100, (int) ($item['progress'] ?? 0)));
+                break;
+            }
+        }
 
         // Remove duplicate
-        $history = array_filter($history, fn($h) => ($h['chapter_slug'] ?? '') !== $chapterSlug);
+        $history = array_filter($history, fn($h) => trim((string) ($h['chapter_slug'] ?? ''), '/') !== $chapterSlug);
 
         array_unshift($history, [
             'chapter_slug' => $chapterSlug,
             'chapter_title' => $chapterTitle,
             'manga_slug' => $mangaSlug,
+            'progress' => $savedProgress,
             'read_at' => now()->toDateTimeString(),
         ]);
 
         session(['reading_history' => array_slice(array_values($history), 0, 50)]);
 
         if (auth()->check()) {
-            ReadingHistory::updateOrCreate(
-                [
-                    'user_id' => auth()->id(),
-                    'chapter_slug' => $chapterSlug,
-                ],
-                [
+            $existing = ReadingHistory::where('user_id', auth()->id())
+                ->where('chapter_slug', $chapterSlug)
+                ->first();
+
+            if ($existing) {
+                $savedProgress = max(0, min(100, (int) ($existing->progress ?? 0)));
+                $existing->update([
                     'manga_slug' => $mangaSlug,
                     'chapter_title' => $chapterTitle,
+                ]);
+            } else {
+                ReadingHistory::create([
+                    'user_id' => auth()->id(),
+                    'manga_slug' => $mangaSlug,
+                    'chapter_slug' => $chapterSlug,
+                    'chapter_title' => $chapterTitle,
                     'progress' => 0,
-                ]
-            );
+                ]);
+            }
         }
+
+        return $savedProgress;
     }
 
     /**

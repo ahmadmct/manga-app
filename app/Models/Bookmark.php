@@ -17,6 +17,7 @@ class Bookmark extends Model
         'manga_title',
         'manga_thumb',
         'manga_type',
+        'status',
     ];
 
     public function user()

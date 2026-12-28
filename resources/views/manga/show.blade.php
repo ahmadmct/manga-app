@@ -127,8 +127,17 @@
 
     <!-- Chapter List -->
     @if(!empty($chapters))
+    @php
+        $unreadChapterCount = 0;
+        foreach ($chapters as $chItem) {
+            $chSlugTmp = trim(($chItem['chapter_endpoint'] ?? $chItem['endpoint'] ?? ''), '/');
+            if ($chSlugTmp && !in_array($chSlugTmp, $readChapterSlugs ?? [], true)) {
+                $unreadChapterCount++;
+            }
+        }
+    @endphp
     <div class="bg-dark-800/50 border border-dark-600 rounded-2xl overflow-hidden">
-        <div class="flex items-center justify-between px-5 py-4 border-b border-dark-600">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-4 border-b border-dark-600">
             <h2 class="font-display font-600 text-base text-white flex items-center gap-2">
                 <svg class="w-4 h-4 text-accent-light" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                 Chapters <span class="text-sm text-slate-500 font-normal">({{ count($chapters) }})</span>
@@ -139,6 +148,48 @@
             </div>
         </div>
 
+        <!-- Chapter Search & Filter Toolbar -->
+        <div class="px-5 py-3 border-b border-dark-600/80 bg-dark-900/30 flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div class="relative flex-1">
+                <svg class="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/>
+                </svg>
+                <input
+                    type="text"
+                    id="chapter-search"
+                    placeholder="Cari / lompat chapter (mis. 120)..."
+                    class="w-full bg-dark-800 border border-dark-600 focus:border-accent/60 focus:outline-none rounded-xl pl-9 pr-8 py-1.5 text-xs text-white placeholder-slate-500 transition-colors"
+                    autocomplete="off"
+                >
+                <button
+                    type="button"
+                    id="chapter-search-clear"
+                    onclick="clearChapterSearch()"
+                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                    aria-label="Hapus pencarian"
+                >
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="flex items-center gap-1.5 text-xs flex-shrink-0">
+                <button type="button" onclick="setChapterFilter('all')" id="ch-filter-all" class="px-2.5 py-1.5 rounded-lg bg-accent/20 border border-accent/30 text-accent-light font-medium transition-colors">
+                    Semua
+                </button>
+                <button type="button" onclick="setChapterFilter('unread')" id="ch-filter-unread" class="px-2.5 py-1.5 rounded-lg bg-dark-700 border border-dark-600 text-slate-400 hover:text-white font-medium transition-colors">
+                    Belum dibaca (<span id="unread-chapter-count">{{ $unreadChapterCount }}</span>)
+                </button>
+                <button
+                    type="button"
+                    onclick="markAllChaptersRead()"
+                    id="mark-all-read-btn"
+                    class="px-2.5 py-1.5 rounded-lg bg-dark-700 border border-dark-600 text-slate-300 hover:text-white hover:border-accent/40 font-medium transition-colors {{ $unreadChapterCount === 0 ? 'opacity-50 pointer-events-none' : '' }}"
+                >
+                    {{ $unreadChapterCount === 0 ? 'Semua dibaca' : 'Tandai dibaca' }}
+                </button>
+            </div>
+        </div>
+
         <div class="divide-y divide-dark-600 max-h-96 overflow-y-auto" id="chapter-list">
             @foreach($chapters as $chapter)
             @php
@@ -146,13 +197,23 @@
                 $chapterTitle = $chapter['chapter_title'] ?? $chapter['title'] ?? '';
                 $chapterDate = $chapter['chapter_date'] ?? $chapter['date'] ?? '';
                 $hasRead = in_array($chapterSlug, $readChapterSlugs ?? [], true);
+                $chapterNumber = '';
+                if (preg_match('/(?:chapter|chap|ch)[\s._-]*(\d+(?:\.\d+)?)/i', $chapterTitle . ' ' . $chapterSlug, $m)) {
+                    $chapterNumber = $m[1];
+                }
             @endphp
             @if($chapterSlug)
-            <a href="{{ route('chapter.show', $chapterSlug) }}" 
+            <a href="{{ route('chapter.show', $chapterSlug) }}"
+               data-order="{{ $loop->index }}"
+               data-number="{{ $chapterNumber }}"
+               data-slug="{{ $chapterSlug }}"
+               data-title="{{ $chapterTitle ?: $chapterSlug }}"
+               data-search="{{ strtolower(trim(($chapterTitle ?: '') . ' ' . $chapterSlug . ' ' . $chapterNumber)) }}"
+               data-read="{{ $hasRead ? '1' : '0' }}"
                class="flex items-center justify-between px-5 py-3 hover:bg-dark-700 transition-colors group chapter-item {{ $hasRead ? 'bg-accent/10' : '' }}">
-                <div class="flex items-center gap-3">
-                    <div class="w-1.5 h-1.5 rounded-full {{ $hasRead ? 'bg-accent-light' : 'bg-dark-500' }} group-hover:bg-accent-light transition-colors flex-shrink-0"></div>
-                    <span class="text-sm {{ $hasRead ? 'text-accent-light' : 'text-slate-300' }} group-hover:text-white transition-colors">{{ $chapterTitle ?: $chapterSlug }}</span>
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="chapter-dot w-1.5 h-1.5 rounded-full {{ $hasRead ? 'bg-accent-light' : 'bg-dark-500' }} group-hover:bg-accent-light transition-colors flex-shrink-0"></div>
+                    <span class="chapter-label text-sm {{ $hasRead ? 'text-accent-light' : 'text-slate-300' }} group-hover:text-white transition-colors truncate">{{ $chapterTitle ?: $chapterSlug }}</span>
                 </div>
                 <div class="flex items-center gap-3 flex-shrink-0">
                     @if($chapterDate)
@@ -165,6 +226,9 @@
             </a>
             @endif
             @endforeach
+        </div>
+        <div id="chapter-empty-state" class="hidden px-5 py-8 text-center text-sm text-slate-500">
+            Tidak ada chapter yang cocok.
         </div>
     </div>
     @else
@@ -224,15 +288,153 @@ function toggleSynopsis(btn) {
     }
 }
 
+let activeChapterFilter = 'all';
+
 function sortChapters(order) {
     const list = document.getElementById('chapter-list');
+    if (!list) return;
     const items = Array.from(list.querySelectorAll('.chapter-item'));
-    items.sort((a, b) => order === 'asc' ? 1 : -1);
+    items.sort((a, b) => {
+        const numA = parseFloat(a.dataset.number);
+        const numB = parseFloat(b.dataset.number);
+        if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+            return order === 'asc' ? numA - numB : numB - numA;
+        }
+        const ordA = parseInt(a.dataset.order || '0', 10);
+        const ordB = parseInt(b.dataset.order || '0', 10);
+        // API default order is newest first (0 = newest), so asc reverses it
+        return order === 'asc' ? ordB - ordA : ordA - ordB;
+    });
     items.forEach(item => list.appendChild(item));
-    
+
     document.getElementById('sort-asc').className = 'px-2 py-1 bg-dark-700 rounded-lg text-slate-400 hover:text-white transition-colors';
     document.getElementById('sort-desc').className = 'px-2 py-1 bg-dark-700 rounded-lg text-slate-400 hover:text-white transition-colors';
     document.getElementById('sort-' + order).className = 'px-2 py-1 bg-accent/20 border border-accent/30 rounded-lg text-accent-light';
+}
+
+function setChapterFilter(filter) {
+    activeChapterFilter = filter;
+    const allBtn = document.getElementById('ch-filter-all');
+    const unreadBtn = document.getElementById('ch-filter-unread');
+    const activeCls = 'px-2.5 py-1.5 rounded-lg bg-accent/20 border border-accent/30 text-accent-light font-medium transition-colors';
+    const inactiveCls = 'px-2.5 py-1.5 rounded-lg bg-dark-700 border border-dark-600 text-slate-400 hover:text-white font-medium transition-colors';
+    if (allBtn) allBtn.className = filter === 'all' ? activeCls : inactiveCls;
+    if (unreadBtn) unreadBtn.className = filter === 'unread' ? activeCls : inactiveCls;
+    applyChapterFilters();
+}
+
+function clearChapterSearch() {
+    const input = document.getElementById('chapter-search');
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+    applyChapterFilters();
+}
+
+function applyChapterFilters() {
+    const input = document.getElementById('chapter-search');
+    const clearBtn = document.getElementById('chapter-search-clear');
+    const emptyEl = document.getElementById('chapter-empty-state');
+    const items = Array.from(document.querySelectorAll('#chapter-list .chapter-item'));
+    const query = (input?.value || '').trim().toLowerCase();
+
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', query === '');
+    }
+
+    let visibleCount = 0;
+    let unreadCount = 0;
+
+    items.forEach(item => {
+        const isRead = item.dataset.read === '1';
+        if (!isRead) unreadCount++;
+
+        const matchesFilter = activeChapterFilter === 'all' || !isRead;
+        const matchesQuery = query === '' || (item.dataset.search || '').includes(query) || item.dataset.number === query;
+        const show = matchesFilter && matchesQuery;
+        item.classList.toggle('hidden', !show);
+        if (show) visibleCount++;
+    });
+
+    const unreadCountEl = document.getElementById('unread-chapter-count');
+    if (unreadCountEl) unreadCountEl.textContent = String(unreadCount);
+
+    if (emptyEl) {
+        emptyEl.classList.toggle('hidden', visibleCount > 0);
+    }
+}
+
+async function markAllChaptersRead() {
+    const items = Array.from(document.querySelectorAll('#chapter-list .chapter-item'));
+    if (items.length === 0) return;
+    if (!confirm('Tandai semua chapter manga ini sebagai sudah dibaca?')) return;
+
+    const btn = document.getElementById('mark-all-read-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+    }
+
+    // Send chapters ordered by original API index (0 = newest) so latest history stays accurate
+    const chapters = items
+        .slice()
+        .sort((a, b) => parseInt(a.dataset.order || '0', 10) - parseInt(b.dataset.order || '0', 10))
+        .map(el => ({
+            slug: el.dataset.slug || '',
+            title: el.dataset.title || ''
+        }))
+        .filter(ch => ch.slug !== '');
+
+    try {
+        const res = await fetch('{{ route("history.mark_all_read", [], false) }}', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+            },
+            body: JSON.stringify({
+                manga_slug: @json($slug),
+                manga_title: @json($manga['title'] ?? ''),
+                thumb: @json($manga['thumb'] ?? $manga['image'] ?? ''),
+                chapters,
+            })
+        });
+        if (!res.ok) throw new Error('Request failed');
+
+        items.forEach(item => {
+            item.dataset.read = '1';
+            item.classList.add('bg-accent/10');
+            const dot = item.querySelector('.chapter-dot');
+            const label = item.querySelector('.chapter-label');
+            if (dot) {
+                dot.classList.remove('bg-dark-500');
+                dot.classList.add('bg-accent-light');
+            }
+            if (label) {
+                label.classList.remove('text-slate-300');
+                label.classList.add('text-accent-light');
+            }
+        });
+
+        if (btn) {
+            btn.textContent = 'Semua dibaca';
+            btn.classList.add('opacity-50', 'pointer-events-none');
+        }
+        applyChapterFilters();
+    } catch (err) {
+        alert('Gagal menandai semua chapter. Coba lagi.');
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Tandai dibaca';
+        }
+    }
+}
+
+const chapterSearchInput = document.getElementById('chapter-search');
+if (chapterSearchInput) {
+    chapterSearchInput.addEventListener('input', applyChapterFilters);
 }
 </script>
 @endpush

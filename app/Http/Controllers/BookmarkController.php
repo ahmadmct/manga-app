@@ -9,6 +9,8 @@ use Illuminate\Http\Request;
 
 class BookmarkController extends Controller
 {
+    public const STATUSES = ['reading', 'plan_to_read', 'completed'];
+
     public function __construct(protected MangaApiService $api) {}
 
     public function index()
@@ -19,12 +21,15 @@ class BookmarkController extends Controller
         // Get latest reading history specifically for the bookmarked manga
         $historyBySlug = $this->latestReadingHistoryBySlugs($slugs);
 
-        // Enrich bookmarks with "unread count" if detail is already cached.
+        // Enrich bookmarks with status, last_read_at, and "unread count" if detail is already cached.
         // If not cached, the page still loads instantly and client-side script fetches them asynchronously.
         $bookmarks = array_values(array_map(function ($bookmark) use ($historyBySlug) {
             if (!is_array($bookmark)) {
                 return $bookmark;
             }
+
+            $status = (string) ($bookmark['status'] ?? 'reading');
+            $bookmark['status'] = in_array($status, self::STATUSES, true) ? $status : 'reading';
 
             $slug = (string) ($bookmark['slug'] ?? '');
             if ($slug === '' || !isset($historyBySlug[$slug])) {
@@ -32,6 +37,7 @@ class BookmarkController extends Controller
             }
 
             $lastRead = $historyBySlug[$slug];
+            $bookmark['last_read_at'] = $lastRead['read_at'] ?? null;
             $cachedDetail = $this->api->getCachedMangaDetail($slug);
             if ($cachedDetail) {
                 $unread = $this->calculateUnread($cachedDetail, $lastRead['chapter_slug'] ?? null);
@@ -44,6 +50,56 @@ class BookmarkController extends Controller
         }, $bookmarks));
 
         return view('bookmarks.index', compact('bookmarks'));
+    }
+
+    public function updateStatus(Request $request)
+    {
+        $validated = $request->validate([
+            'slug' => 'required|string|max:255',
+            'status' => 'required|string|in:' . implode(',', self::STATUSES),
+        ]);
+
+        $slug = trim($validated['slug'], '/');
+        $status = $validated['status'];
+
+        if (auth()->check()) {
+            $updated = Bookmark::where('user_id', auth()->id())
+                ->where('manga_slug', $slug)
+                ->update(['status' => $status]);
+
+            if ($updated === 0) {
+                return response()->json(['success' => false, 'message' => 'Bookmark not found'], 404);
+            }
+
+            return response()->json([
+                'success' => true,
+                'slug' => $slug,
+                'status' => $status,
+            ]);
+        }
+
+        $bookmarks = session('bookmarks', []);
+        $found = false;
+        foreach ($bookmarks as &$item) {
+            if (is_array($item) && trim((string) ($item['slug'] ?? ''), '/') === $slug) {
+                $item['status'] = $status;
+                $found = true;
+                break;
+            }
+        }
+        unset($item);
+
+        if (!$found) {
+            return response()->json(['success' => false, 'message' => 'Bookmark not found'], 404);
+        }
+
+        session(['bookmarks' => $bookmarks]);
+
+        return response()->json([
+            'success' => true,
+            'slug' => $slug,
+            'status' => $status,
+        ]);
     }
 
     public function unreadCounts(Request $request)
@@ -126,6 +182,7 @@ class BookmarkController extends Controller
                     'manga_title' => $title,
                     'manga_thumb' => $thumb,
                     'manga_type' => $type,
+                    'status' => 'reading',
                 ]);
                 $bookmarked = true;
             }
@@ -150,6 +207,7 @@ class BookmarkController extends Controller
                 'title' => $title,
                 'thumb' => $thumb,
                 'type' => $type,
+                'status' => 'reading',
                 'bookmarked_at' => now()->toDateTimeString(),
             ]);
             $bookmarked = true;
@@ -175,31 +233,167 @@ class BookmarkController extends Controller
             return response()->json(['success' => true]);
         }
 
-        $data = $request->only(['chapter_slug', 'chapter_title', 'manga_slug', 'manga_title', 'thumb']);
-        $data['thumb'] = $this->normalizeThumbUrl($data['thumb'] ?? null);
-        $history = session('reading_history', []);
+        $chapterSlug = trim((string) $request->input('chapter_slug', ''), '/');
+        if ($chapterSlug === '') {
+            return response()->json(['success' => false, 'message' => 'Missing chapter_slug'], 422);
+        }
 
-        $history = array_filter($history, fn($h) => ($h['chapter_slug'] ?? '') !== $data['chapter_slug']);
-        array_unshift($history, array_merge($data, ['read_at' => now()->toDateTimeString()]));
+        $mangaSlug = trim((string) $request->input('manga_slug', ''), '/');
+        $chapterTitle = $request->input('chapter_title');
+        $mangaTitle = $request->input('manga_title');
+        $thumb = $this->normalizeThumbUrl($request->input('thumb'));
+        $hasProgress = $request->has('progress') && is_numeric($request->input('progress'));
+        $progress = $hasProgress ? max(0, min(100, (int) round((float) $request->input('progress')))) : null;
+
+        $history = session('reading_history', []);
+        $existingSession = null;
+        foreach ($history as $item) {
+            if (is_array($item) && trim((string) ($item['chapter_slug'] ?? ''), '/') === $chapterSlug) {
+                $existingSession = $item;
+                break;
+            }
+        }
+
+        $history = array_filter($history, fn($h) => trim((string) ($h['chapter_slug'] ?? ''), '/') !== $chapterSlug);
+        array_unshift($history, [
+            'chapter_slug' => $chapterSlug,
+            'chapter_title' => $chapterTitle ?: ($existingSession['chapter_title'] ?? null),
+            'manga_slug' => $mangaSlug ?: ($existingSession['manga_slug'] ?? ''),
+            'manga_title' => $mangaTitle ?: ($existingSession['manga_title'] ?? null),
+            'thumb' => $thumb ?: ($existingSession['thumb'] ?? null),
+            'progress' => $progress ?? (int) ($existingSession['progress'] ?? 0),
+            'read_at' => now()->toDateTimeString(),
+        ]);
 
         session(['reading_history' => array_slice(array_values($history), 0, 50)]);
 
         if (auth()->check()) {
-            ReadingHistory::updateOrCreate(
-                [
+            $existing = ReadingHistory::where('user_id', auth()->id())
+                ->where('chapter_slug', $chapterSlug)
+                ->first();
+
+            if ($existing) {
+                $updates = [];
+                if ($mangaSlug !== '') $updates['manga_slug'] = $mangaSlug;
+                if ($mangaTitle) $updates['manga_title'] = $mangaTitle;
+                if ($thumb) $updates['manga_thumb'] = $thumb;
+                if ($chapterTitle) $updates['chapter_title'] = $chapterTitle;
+                if ($progress !== null) $updates['progress'] = $progress;
+                if (!empty($updates)) {
+                    $existing->update($updates);
+                } else {
+                    $existing->touch();
+                }
+            } else {
+                ReadingHistory::create([
                     'user_id' => auth()->id(),
-                    'chapter_slug' => trim((string) ($data['chapter_slug'] ?? ''), '/'),
-                ],
-                [
-                    'manga_slug' => trim((string) ($data['manga_slug'] ?? ''), '/'),
-                    'manga_title' => $data['manga_title'] ?? null,
-                    'manga_thumb' => $data['thumb'] ?? null,
-                    'chapter_title' => $data['chapter_title'] ?? null,
-                ]
-            );
+                    'chapter_slug' => $chapterSlug,
+                    'manga_slug' => $mangaSlug,
+                    'manga_title' => $mangaTitle ?: null,
+                    'manga_thumb' => $thumb ?: null,
+                    'chapter_title' => $chapterTitle ?: null,
+                    'progress' => $progress ?? 0,
+                ]);
+            }
         }
 
-        return response()->json(['success' => true]);
+        return response()->json(['success' => true, 'progress' => $progress]);
+    }
+
+    public function markAllRead(Request $request)
+    {
+        $mangaSlug = trim((string) $request->input('manga_slug', ''), '/');
+        $mangaTitle = $request->input('manga_title');
+        $thumb = $this->normalizeThumbUrl($request->input('thumb'));
+        $chapters = $request->input('chapters', []);
+
+        if ($mangaSlug === '' || !is_array($chapters) || empty($chapters)) {
+            return response()->json(['success' => false, 'message' => 'Invalid payload'], 422);
+        }
+
+        $cleanChapters = [];
+        foreach ($chapters as $chapter) {
+            if (!is_array($chapter)) continue;
+            $slug = trim((string) ($chapter['slug'] ?? ''), '/');
+            if ($slug === '') continue;
+            $cleanChapters[$slug] = [
+                'slug' => $slug,
+                'title' => isset($chapter['title']) ? (string) $chapter['title'] : $slug,
+            ];
+        }
+
+        if (empty($cleanChapters)) {
+            return response()->json(['success' => false, 'message' => 'No valid chapters'], 422);
+        }
+
+        $now = now();
+        $markedCount = 0;
+
+        if (auth()->check()) {
+            $userId = auth()->id();
+            $existingSlugs = ReadingHistory::where('user_id', $userId)
+                ->whereIn('chapter_slug', array_keys($cleanChapters))
+                ->pluck('chapter_slug')
+                ->map(fn ($s) => trim((string) $s, '/'))
+                ->flip()
+                ->all();
+
+            $rows = [];
+            $offset = 0;
+            foreach ($cleanChapters as $slug => $ch) {
+                if (isset($existingSlugs[$slug])) {
+                    $offset++;
+                    continue;
+                }
+                $ts = $now->copy()->subSeconds($offset++);
+                $rows[] = [
+                    'user_id' => $userId,
+                    'manga_slug' => $mangaSlug,
+                    'manga_title' => $mangaTitle ?: null,
+                    'manga_thumb' => $thumb ?: null,
+                    'chapter_slug' => $slug,
+                    'chapter_title' => $ch['title'],
+                    'progress' => 100,
+                    'created_at' => $ts,
+                    'updated_at' => $ts,
+                ];
+            }
+
+            foreach (array_chunk($rows, 200) as $chunk) {
+                ReadingHistory::insert($chunk);
+            }
+            $markedCount = count($rows);
+        } else {
+            $history = session('reading_history', []);
+            $existingMap = [];
+            foreach ($history as $item) {
+                if (is_array($item) && !empty($item['chapter_slug'])) {
+                    $existingMap[trim((string) $item['chapter_slug'], '/')] = true;
+                }
+            }
+
+            foreach ($cleanChapters as $slug => $ch) {
+                if (isset($existingMap[$slug])) continue;
+                array_unshift($history, [
+                    'chapter_slug' => $slug,
+                    'chapter_title' => $ch['title'],
+                    'manga_slug' => $mangaSlug,
+                    'manga_title' => $mangaTitle ?: null,
+                    'thumb' => $thumb ?: null,
+                    'progress' => 100,
+                    'read_at' => $now->toDateTimeString(),
+                ]);
+                $markedCount++;
+            }
+
+            session(['reading_history' => array_slice(array_values($history), 0, 200)]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'marked' => $markedCount,
+            'total' => count($cleanChapters),
+        ]);
     }
 
     public function history()
@@ -315,6 +509,8 @@ class BookmarkController extends Controller
             return array_map(function ($item) {
                 if (is_array($item)) {
                     $item['thumb'] = $this->normalizeThumbUrl($item['thumb'] ?? null);
+                    $status = (string) ($item['status'] ?? 'reading');
+                    $item['status'] = in_array($status, self::STATUSES, true) ? $status : 'reading';
                 }
                 return $item;
             }, session('bookmarks', []));
@@ -328,6 +524,7 @@ class BookmarkController extends Controller
                 'title' => $bookmark->manga_title,
                 'thumb' => $this->normalizeThumbUrl($bookmark->manga_thumb),
                 'type' => $bookmark->manga_type,
+                'status' => in_array($bookmark->status, self::STATUSES, true) ? $bookmark->status : 'reading',
                 'bookmarked_at' => $bookmark->created_at?->toDateTimeString() ?? now()->toDateTimeString(),
             ])
             ->all();
