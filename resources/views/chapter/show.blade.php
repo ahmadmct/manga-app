@@ -76,6 +76,33 @@
     .reader-container { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .reader-controls { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
 
+    /* Bottom-sheet chapter modal */
+    .bottom-sheet-backdrop {
+        opacity: 0;
+        transition: opacity 0.25s ease;
+    }
+    .bottom-sheet-panel {
+        transform: translateY(100%);
+        transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+        padding-bottom: env(safe-area-inset-bottom);
+        will-change: transform;
+    }
+    .bottom-sheet.is-open .bottom-sheet-backdrop {
+        opacity: 1;
+    }
+    .bottom-sheet.is-open .bottom-sheet-panel {
+        transform: translateY(0);
+    }
+    .bottom-sheet:not(.is-open) {
+        pointer-events: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .bottom-sheet-backdrop,
+        .bottom-sheet-panel {
+            transition: none;
+        }
+    }
+
     @media (max-width: 768px) {
         .reader-image { max-width: 100%; }
     }
@@ -126,15 +153,19 @@
     </div>
 </div>
 
-<!-- Quick Chapter Drawer -->
+<!-- Quick Chapter Bottom Sheet Modal -->
 @if(!empty($chapterList))
-<div id="chapter-drawer" class="fixed inset-0 z-50 hidden" onclick="closeChapterDrawer()">
-    <div class="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
-    <div class="relative z-10 flex items-end sm:items-center justify-center min-h-full p-0 sm:p-4">
-        <div class="w-full sm:max-w-md bg-dark-900 border border-purple-900/30 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]" onclick="event.stopPropagation()">
-            <div class="flex items-center justify-between px-4 py-3.5 border-b border-dark-600">
+<div id="chapter-drawer" class="bottom-sheet fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="chapter-drawer-title" onclick="closeChapterDrawer()">
+    <div class="bottom-sheet-backdrop absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+    <div class="relative z-10 flex items-end justify-center h-full">
+        <div id="chapter-drawer-panel" class="bottom-sheet-panel w-full max-w-3xl bg-dark-900 border-t border-x border-purple-900/30 rounded-t-3xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]" onclick="event.stopPropagation()">
+            <!-- Drag handle -->
+            <div id="chapter-drawer-handle" class="flex justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing touch-none select-none" aria-hidden="true">
+                <span class="w-10 h-1 rounded-full bg-dark-500"></span>
+            </div>
+            <div class="flex items-center justify-between px-4 py-3 border-b border-dark-600">
                 <div>
-                    <h3 class="text-sm font-semibold text-white">Pilih Chapter ({{ count($chapterList) }})</h3>
+                    <h3 id="chapter-drawer-title" class="text-sm font-semibold text-white">Pilih Chapter ({{ count($chapterList) }})</h3>
                     <a href="{{ route('manga.show', $mangaSlug) }}" class="text-[11px] text-accent-light hover:text-accent">← Halaman detail manga</a>
                 </div>
                 <button type="button" onclick="closeChapterDrawer()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-700 transition-colors" aria-label="Tutup">
@@ -142,18 +173,30 @@
                 </button>
             </div>
             <div class="p-3 border-b border-dark-600/80">
-                <input
-                    type="text"
-                    id="drawer-chapter-search"
-                    placeholder="Cari nomor atau judul chapter..."
-                    class="w-full bg-dark-800 border border-dark-600 focus:border-accent/60 focus:outline-none rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500"
-                    autocomplete="off"
-                >
+                <div class="relative">
+                    <input
+                        type="text"
+                        id="drawer-chapter-search"
+                        placeholder="Cari / lompat chapter (tekan Enter)..."
+                        class="w-full bg-dark-800 border border-dark-600 focus:border-accent/60 focus:outline-none rounded-xl pl-3 pr-8 py-2 text-xs text-white placeholder-slate-500"
+                        autocomplete="off"
+                    >
+                    <button
+                        type="button"
+                        id="drawer-chapter-search-clear"
+                        onclick="clearDrawerChapterSearch()"
+                        class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                        aria-label="Hapus pencarian"
+                    >
+                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
             </div>
-            <div class="overflow-y-auto divide-y divide-dark-700/70 flex-1" id="drawer-chapter-list">
+            <div class="overflow-y-auto divide-y divide-dark-700/70 flex-1 overscroll-contain" id="drawer-chapter-list">
                 @foreach($chapterList as $item)
                 @php $isCurrent = $item['slug'] === $chapterSlug; @endphp
                 <a href="{{ route('chapter.show', $item['slug']) }}"
+                   data-number="{{ $item['number'] ?? '' }}"
                    data-search="{{ strtolower($item['title'] . ' ' . $item['slug'] . ' ' . ($item['number'] ?? '')) }}"
                    data-current="{{ $isCurrent ? '1' : '0' }}"
                    class="drawer-chapter-item flex items-center justify-between px-4 py-3 text-xs transition-colors {{ $isCurrent ? 'bg-accent/20 text-accent-light font-semibold' : 'text-slate-300 hover:bg-dark-800 hover:text-white' }}">
@@ -172,69 +215,75 @@
 </div>
 @endif
 
-<!-- Reader Settings Drawer -->
-<div id="reader-settings-panel" class="fixed inset-0 z-50 hidden" onclick="closeSettingsPanel()">
-    <div class="absolute inset-0 bg-black/60 backdrop-blur-sm"></div>
-    <div class="relative z-10 flex items-end sm:items-center justify-center min-h-full p-0 sm:p-4">
-        <div class="w-full sm:max-w-sm bg-dark-900 border border-purple-900/30 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-5" onclick="event.stopPropagation()">
-            <div class="flex items-center justify-between">
-                <h3 class="text-sm font-semibold text-white">Pengaturan Reader</h3>
-                <button type="button" onclick="closeSettingsPanel()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-700 transition-colors" aria-label="Tutup">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                </button>
+<!-- Reader Settings Bottom Sheet Modal -->
+<div id="reader-settings-panel" class="bottom-sheet fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="reader-settings-title" onclick="closeSettingsPanel()">
+    <div class="bottom-sheet-backdrop absolute inset-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 flex items-end justify-center h-full">
+        <div id="reader-settings-panel-box" class="bottom-sheet-panel w-full max-w-3xl bg-dark-900 border-t border-x border-purple-900/30 rounded-t-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]" onclick="event.stopPropagation()">
+            <!-- Drag handle -->
+            <div id="reader-settings-handle" class="flex justify-center pt-2.5 pb-1 cursor-grab active:cursor-grabbing touch-none select-none" aria-hidden="true">
+                <span class="w-10 h-1 rounded-full bg-dark-500"></span>
             </div>
-
-            <!-- Width -->
-            <div>
-                <p class="text-xs text-slate-400 mb-2">Lebar Gambar</p>
-                <div class="grid grid-cols-4 gap-1.5 text-xs">
-                    <button type="button" data-width="640px" onclick="setReaderWidth('640px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Kecil</button>
-                    <button type="button" data-width="800px" onclick="setReaderWidth('800px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Normal</button>
-                    <button type="button" data-width="1000px" onclick="setReaderWidth('1000px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Lebar</button>
-                    <button type="button" data-width="100%" onclick="setReaderWidth('100%')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Penuh</button>
-                </div>
-            </div>
-
-            <!-- Gap -->
-            <div>
-                <p class="text-xs text-slate-400 mb-2">Jarak Antar Panel</p>
-                <div class="grid grid-cols-3 gap-1.5 text-xs">
-                    <button type="button" data-gap="0px" onclick="setReaderGap('0px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Rapat</button>
-                    <button type="button" data-gap="12px" onclick="setReaderGap('12px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Sedang</button>
-                    <button type="button" data-gap="24px" onclick="setReaderGap('24px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Lebar</button>
-                </div>
-            </div>
-
-            <!-- Brightness / Dimmer -->
-            <div>
-                <div class="flex items-center justify-between text-xs mb-2">
-                    <span class="text-slate-400">Kecerahan Baca Malam</span>
-                    <span class="text-accent-light font-medium" id="brightness-label">100%</span>
-                </div>
-                <input type="range" id="brightness-slider" min="40" max="100" step="5" value="100" oninput="setReaderBrightness(this.value)" class="w-full accent-purple-500 cursor-pointer">
-            </div>
-
-            <!-- Auto-scroll -->
-            <div class="pt-3 border-t border-dark-700 space-y-3">
+            <div class="px-5 pt-2.5 pb-5 space-y-5 overflow-y-auto overscroll-contain">
                 <div class="flex items-center justify-between">
-                    <span class="text-xs text-slate-400">Auto-Scroll</span>
-                    <button type="button" id="autoscroll-toggle-btn" onclick="toggleAutoScroll()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-dark-800 border border-dark-600 text-slate-300 hover:text-white transition-colors">
-                        Mulai
+                    <h3 id="reader-settings-title" class="text-sm font-semibold text-white">Pengaturan Reader</h3>
+                    <button type="button" onclick="closeSettingsPanel()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-700 transition-colors" aria-label="Tutup">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
-                <div>
-                    <div class="flex items-center justify-between text-xs mb-1.5">
-                        <span class="text-slate-500">Kecepatan</span>
-                        <span class="text-slate-300" id="autoscroll-speed-label">3</span>
-                    </div>
-                    <input type="range" id="autoscroll-speed-slider" min="1" max="10" step="1" value="3" oninput="setAutoScrollSpeed(this.value)" class="w-full accent-purple-500 cursor-pointer">
-                </div>
-            </div>
 
-            <div class="pt-2 flex justify-end">
-                <button type="button" onclick="resetReaderSettings()" class="text-xs text-slate-500 hover:text-white transition-colors">
-                    Reset default
-                </button>
+                <!-- Width -->
+                <div>
+                    <p class="text-xs text-slate-400 mb-2">Lebar Gambar</p>
+                    <div class="grid grid-cols-4 gap-1.5 text-xs">
+                        <button type="button" data-width="640px" onclick="setReaderWidth('640px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Kecil</button>
+                        <button type="button" data-width="800px" onclick="setReaderWidth('800px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Normal</button>
+                        <button type="button" data-width="1000px" onclick="setReaderWidth('1000px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Lebar</button>
+                        <button type="button" data-width="100%" onclick="setReaderWidth('100%')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Penuh</button>
+                    </div>
+                </div>
+
+                <!-- Gap -->
+                <div>
+                    <p class="text-xs text-slate-400 mb-2">Jarak Antar Panel</p>
+                    <div class="grid grid-cols-3 gap-1.5 text-xs">
+                        <button type="button" data-gap="0px" onclick="setReaderGap('0px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Rapat</button>
+                        <button type="button" data-gap="12px" onclick="setReaderGap('12px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Sedang</button>
+                        <button type="button" data-gap="24px" onclick="setReaderGap('24px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Lebar</button>
+                    </div>
+                </div>
+
+                <!-- Brightness / Dimmer -->
+                <div>
+                    <div class="flex items-center justify-between text-xs mb-2">
+                        <span class="text-slate-400">Kecerahan Baca Malam</span>
+                        <span class="text-accent-light font-medium" id="brightness-label">100%</span>
+                    </div>
+                    <input type="range" id="brightness-slider" min="40" max="100" step="5" value="100" oninput="setReaderBrightness(this.value)" class="w-full accent-purple-500 cursor-pointer">
+                </div>
+
+                <!-- Auto-scroll -->
+                <div class="pt-3 border-t border-dark-700 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs text-slate-400">Auto-Scroll</span>
+                        <button type="button" id="autoscroll-toggle-btn" onclick="toggleAutoScroll()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-dark-800 border border-dark-600 text-slate-300 hover:text-white transition-colors">
+                            Mulai
+                        </button>
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="text-slate-500">Kecepatan</span>
+                            <span class="text-slate-300" id="autoscroll-speed-label">3</span>
+                        </div>
+                        <input type="range" id="autoscroll-speed-slider" min="1" max="10" step="1" value="3" oninput="setAutoScrollSpeed(this.value)" class="w-full accent-purple-500 cursor-pointer">
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end">
+                    <button type="button" onclick="resetReaderSettings()" class="text-xs text-slate-500 hover:text-white transition-colors">
+                        Reset default
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -787,15 +836,16 @@
         autoScrollActive ? stopAutoScroll() : startAutoScroll();
     }
 
-    // ── Quick Chapter Drawer & Settings Panel ──
+    // ── Quick Chapter Bottom Sheet & Settings Bottom Sheet ──
     const chapterDrawer = document.getElementById('chapter-drawer');
+    const chapterDrawerPanel = document.getElementById('chapter-drawer-panel');
+    const chapterDrawerHandle = document.getElementById('chapter-drawer-handle');
     const settingsPanel = document.getElementById('reader-settings-panel');
+    const settingsPanelBox = document.getElementById('reader-settings-panel-box');
+    const settingsPanelHandle = document.getElementById('reader-settings-handle');
 
     function syncDrawerState() {
-        drawerOpen = Boolean(
-            (chapterDrawer && !chapterDrawer.classList.contains('hidden')) ||
-            (settingsPanel && !settingsPanel.classList.contains('hidden'))
-        );
+        drawerOpen = Boolean(chapterSheet.isOpen() || settingsSheet.isOpen());
         document.body.style.overflow = drawerOpen ? 'hidden' : '';
         if (drawerOpen) {
             clearTimeout(autoHideTimer);
@@ -804,54 +854,153 @@
         }
     }
 
+    function createBottomSheet(root, panel, handle, { onBeforeOpen } = {}) {
+        let open = false;
+        let closeTimer = null;
+
+        function clearInlineTransform() {
+            if (panel) {
+                panel.style.transition = '';
+                panel.style.transform = '';
+            }
+        }
+
+        function openSheet() {
+            if (!root) return;
+            clearTimeout(closeTimer);
+            open = true;
+            clearInlineTransform();
+            root.classList.remove('hidden');
+            if (typeof onBeforeOpen === 'function') onBeforeOpen();
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    if (open) root.classList.add('is-open');
+                });
+            });
+            syncDrawerState();
+        }
+
+        function closeSheet() {
+            if (!root || !open) return;
+            open = false;
+            clearInlineTransform();
+            root.classList.remove('is-open');
+            clearTimeout(closeTimer);
+            closeTimer = setTimeout(() => {
+                if (!open) root.classList.add('hidden');
+            }, 320);
+            syncDrawerState();
+        }
+
+        if (handle && panel) {
+            let dragStartY = null;
+            let dragDeltaY = 0;
+
+            handle.addEventListener('pointerdown', (e) => {
+                if (!open) return;
+                dragStartY = e.clientY;
+                dragDeltaY = 0;
+                panel.style.transition = 'none';
+                handle.setPointerCapture?.(e.pointerId);
+            });
+
+            handle.addEventListener('pointermove', (e) => {
+                if (dragStartY === null) return;
+                dragDeltaY = Math.max(0, e.clientY - dragStartY);
+                panel.style.transform = `translateY(${dragDeltaY}px)`;
+            });
+
+            const endDrag = () => {
+                if (dragStartY === null) return;
+                const shouldClose = dragDeltaY > 90;
+                dragStartY = null;
+                clearInlineTransform();
+                if (shouldClose) closeSheet();
+            };
+
+            handle.addEventListener('pointerup', endDrag);
+            handle.addEventListener('pointercancel', endDrag);
+        }
+
+        return {
+            open: openSheet,
+            close: closeSheet,
+            isOpen: () => open,
+        };
+    }
+
+    const chapterSheet = createBottomSheet(chapterDrawer, chapterDrawerPanel, chapterDrawerHandle, {
+        onBeforeOpen: () => {
+            const activeItem = chapterDrawer?.querySelector('.drawer-chapter-item[data-current="1"]');
+            if (activeItem) activeItem.scrollIntoView({ block: 'center' });
+        },
+    });
+
+    const settingsSheet = createBottomSheet(settingsPanel, settingsPanelBox, settingsPanelHandle);
+
     function openChapterDrawer() {
         if (!chapterDrawer) return;
-        closeSettingsPanel();
+        settingsSheet.close();
         showControls();
-        chapterDrawer.classList.remove('hidden');
-        syncDrawerState();
-        const activeItem = chapterDrawer.querySelector('.drawer-chapter-item[data-current="1"]');
-        if (activeItem) {
-            requestAnimationFrame(() => activeItem.scrollIntoView({ block: 'center' }));
-        }
+        chapterSheet.open();
     }
 
     function closeChapterDrawer() {
-        if (!chapterDrawer) return;
-        chapterDrawer.classList.add('hidden');
-        syncDrawerState();
+        chapterSheet.close();
     }
 
     function toggleSettingsPanel() {
         if (!settingsPanel) return;
-        if (settingsPanel.classList.contains('hidden')) {
-            closeChapterDrawer();
+        if (!settingsSheet.isOpen()) {
+            chapterSheet.close();
             showControls();
-            settingsPanel.classList.remove('hidden');
+            settingsSheet.open();
         } else {
-            settingsPanel.classList.add('hidden');
+            settingsSheet.close();
         }
-        syncDrawerState();
     }
 
     function closeSettingsPanel() {
-        if (!settingsPanel) return;
-        settingsPanel.classList.add('hidden');
-        syncDrawerState();
+        settingsSheet.close();
     }
 
     const drawerSearchInput = document.getElementById('drawer-chapter-search');
+    const drawerSearchClear = document.getElementById('drawer-chapter-search-clear');
+
+    function filterDrawerChapters() {
+        if (!drawerSearchInput) return;
+        const q = drawerSearchInput.value.trim().toLowerCase();
+        if (drawerSearchClear) drawerSearchClear.classList.toggle('hidden', q === '');
+        let visible = 0;
+        document.querySelectorAll('#drawer-chapter-list .drawer-chapter-item').forEach(item => {
+            const match = q === '' || (item.dataset.search || '').includes(q);
+            item.classList.toggle('hidden', !match);
+            if (match) visible++;
+        });
+        const empty = document.getElementById('drawer-chapter-empty');
+        if (empty) empty.classList.toggle('hidden', visible > 0);
+    }
+
+    function clearDrawerChapterSearch() {
+        if (!drawerSearchInput) return;
+        drawerSearchInput.value = '';
+        filterDrawerChapters();
+        drawerSearchInput.focus();
+    }
+
     if (drawerSearchInput) {
-        drawerSearchInput.addEventListener('input', () => {
+        drawerSearchInput.addEventListener('input', filterDrawerChapters);
+        drawerSearchInput.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
             const q = drawerSearchInput.value.trim().toLowerCase();
-            let visible = 0;
-            document.querySelectorAll('#drawer-chapter-list .drawer-chapter-item').forEach(item => {
-                const match = q === '' || (item.dataset.search || '').includes(q);
-                item.classList.toggle('hidden', !match);
-                if (match) visible++;
-            });
-            const empty = document.getElementById('drawer-chapter-empty');
-            if (empty) empty.classList.toggle('hidden', visible > 0);
+            if (!q) return;
+            const items = Array.from(document.querySelectorAll('#drawer-chapter-list .drawer-chapter-item'));
+            const exact = items.find(item => item.dataset.number && item.dataset.number === q);
+            const target = exact || items.find(item => !item.classList.contains('hidden'));
+            if (target && target.href) {
+                e.preventDefault();
+                window.location.href = target.href;
+            }
         });
     }
 
