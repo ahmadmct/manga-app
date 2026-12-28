@@ -23,7 +23,6 @@ class SearchController extends Controller
             $data = $this->api->searchManga($query);
             $results = $data['manga_list'] ?? $data['results'] ?? [];
 
-            // Enrich missing thumbnails using manga detail (cached).
             $results = array_values(array_map(function ($manga) {
                 if (!is_array($manga)) {
                     return $manga;
@@ -32,18 +31,15 @@ class SearchController extends Controller
                 $slug = trim((string) ($manga['endpoint'] ?? $manga['manga_endpoint'] ?? Str::slug($manga['title'] ?? 'manga')), '/');
                 $thumb = $manga['thumb'] ?? $manga['image'] ?? null;
 
-                if (($thumb === null || $thumb === '') && $slug !== '') {
-                    $fallbackThumb = $this->api->getMangaThumb($slug);
-                    if ($fallbackThumb) {
-                        $manga['thumb'] = $fallbackThumb;
-                    }
-                }
+                $manga['slug'] = $slug;
+                $manga['url'] = route('manga.show', $slug);
+                $manga['thumb'] = $thumb;
 
                 return $manga;
             }, $results));
         }
 
-        if ($request->ajax() || $request->expectsJson()) {
+        if ($request->ajax() || $request->expectsJson() || $request->wantsJson()) {
             return response()->json([
                 'results' => $results,
                 'query' => $query,

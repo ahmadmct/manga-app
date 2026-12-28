@@ -60,7 +60,9 @@
                 <div class="min-w-0">
                     <p class="text-xs text-white font-medium truncate">{{ $item['manga_slug'] ?? 'Manga' }}</p>
                     <p class="text-xs text-accent-light truncate">{{ $item['chapter_title'] ?? $item['chapter_slug'] }}</p>
+                    @if(!empty($item['read_at']))
                     <p class="text-xs text-slate-500">{{ \Carbon\Carbon::parse($item['read_at'])->diffForHumans() }}</p>
+                    @endif
                 </div>
             </a>
             @endforeach
@@ -228,12 +230,35 @@
         </div>
         <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3">
             @foreach(array_slice($bookmarks, 0, 6) as $bookmark)
+            @if(!empty($bookmark['slug']))
             <a href="{{ route('manga.show', $bookmark['slug']) }}" class="manga-card group block">
-                <div class="rounded-xl overflow-hidden bg-dark-800 aspect-[2/3] mb-1">
-                    <img src="{{ $bookmark['thumb'] }}" alt="{{ $bookmark['title'] }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform" loading="lazy">
+                <div class="relative rounded-xl overflow-hidden bg-dark-800 aspect-[2/3] mb-1">
+                    <img
+                        src="{{ $bookmark['thumb'] ?? '' }}"
+                        alt="{{ $bookmark['title'] ?? 'Manga' }}"
+                        class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
+                        onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 150%22><rect fill=%22%231a1a2e%22 width=%22100%22 height=%22150%22/></svg>'"
+                    >
+                    @if(!empty($bookmark['unread_count']))
+                    <div class="absolute bottom-1.5 left-1.5">
+                        <span class="text-[10px] px-2 py-1 bg-accent/90 text-white rounded-lg backdrop-blur-sm shadow-lg shadow-accent/20"
+                              title="Unread chapters: {{ (int) $bookmark['unread_count'] }}">
+                            +{{ (int) $bookmark['unread_count'] }}
+                        </span>
+                    </div>
+                    @endif
+                    @if(!empty($bookmark['type']))
+                    <div class="absolute top-1.5 right-1.5">
+                        <span class="text-[10px] px-1.5 py-0.5 bg-black/60 rounded text-slate-300 backdrop-blur-sm">{{ $bookmark['type'] }}</span>
+                    </div>
+                    @endif
                 </div>
-                <p class="text-xs text-slate-400 line-clamp-2 group-hover:text-white transition-colors">{{ $bookmark['title'] }}</p>
+                <p class="text-xs text-slate-400 line-clamp-2 group-hover:text-white transition-colors">{{ $bookmark['title'] ?? 'Unknown' }}</p>
             </a>
+            @endif
             @endforeach
         </div>
     </section>

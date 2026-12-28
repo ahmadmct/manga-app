@@ -22,7 +22,7 @@
     @if(!empty($bookmarks))
     <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3 md:gap-4" id="bookmarks-grid">
         @foreach($bookmarks as $bookmark)
-        <div class="manga-card group relative" id="bookmark-{{ $bookmark['slug'] }}">
+        <div class="manga-card group relative" id="bookmark-{{ $bookmark['slug'] }}" data-slug="{{ $bookmark['slug'] }}">
             <a href="{{ route('manga.show', $bookmark['slug']) }}" class="block">
                 <div class="relative rounded-xl overflow-hidden bg-dark-800 aspect-[2/3] mb-2">
                     <img
@@ -30,16 +30,16 @@
                         alt="{{ $bookmark['title'] ?? '' }}"
                         class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
+                        decoding="async"
+                        referrerpolicy="no-referrer"
                         onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 150%22><rect fill=%22%231a1a2e%22 width=%22100%22 height=%22150%22/></svg>'"
                     >
-                    @if(!empty($bookmark['unread_count']) && (int) $bookmark['unread_count'] > 0)
-                    <div class="absolute bottom-1.5 left-1.5">
+                    <div class="unread-badge-container absolute bottom-1.5 left-1.5 {{ empty($bookmark['unread_count']) ? 'hidden' : '' }}">
                         <span class="text-[10px] px-2 py-1 bg-accent/90 text-white rounded-lg backdrop-blur-sm shadow-lg shadow-accent/20"
-                              title="Unread chapters: {{ (int) $bookmark['unread_count'] }}">
-                            +{{ (int) $bookmark['unread_count'] }}
+                              title="Unread chapters: {{ (int) ($bookmark['unread_count'] ?? 0) }}">
+                            +{{ (int) ($bookmark['unread_count'] ?? 0) }}
                         </span>
                     </div>
-                    @endif
                     @if(!empty($bookmark['type']))
                     <div class="absolute top-1.5 right-1.5">
                         <span class="text-[10px] px-1.5 py-0.5 bg-black/60 rounded text-slate-300 backdrop-blur-sm">{{ $bookmark['type'] }}</span>
@@ -112,14 +112,89 @@ function removeBookmark(slug, title, thumb, type) {
 
 function clearBookmarks() {
     if (!confirm('Clear all bookmarks?')) return;
-    const items = document.querySelectorAll('[id^="bookmark-"]');
-    items.forEach(el => {
-        const slug = el.id.replace('bookmark-', '');
-        const img = el.querySelector('img');
-        const title = el.querySelector('h3')?.textContent || '';
-        const thumb = img?.src || '';
-        removeBookmark(slug, title, thumb, 'Manga');
+    fetch('{{ route("bookmarks.toggle", [], false) }}', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+        },
+        body: JSON.stringify({ clear_all: true })
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success || data.count === 0) {
+            location.reload();
+        }
     });
+}
+
+async function loadUnreadCounts() {
+    const cards = Array.from(document.querySelectorAll('.manga-card[data-slug]'));
+    const pendingSlugs = [];
+
+    cards.forEach(card => {
+        const badge = card.querySelector('.unread-badge-container');
+        if (badge && badge.classList.contains('hidden')) {
+            const slug = card.getAttribute('data-slug');
+            if (slug) pendingSlugs.push(slug);
+        }
+    });
+
+    if (pendingSlugs.length === 0) return;
+
+    // Process batches sequentially so the single-threaded dev server isn't flooded
+    const chunkSize = 8;
+    for (let i = 0; i < pendingSlugs.length; i += chunkSize) {
+        const chunk = pendingSlugs.slice(i, i + chunkSize);
+        try {
+            const res = await fetch('{{ route("bookmarks.unread_counts", [], false) }}?slugs=' + encodeURIComponent(chunk.join(',')), {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                }
+            });
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (data && data.unread) {
+                Object.keys(data.unread).forEach(slug => {
+                    const count = data.unread[slug];
+                    if (count > 0) {
+                        const card = document.getElementById('bookmark-' + slug);
+                        if (card) {
+                            const badge = card.querySelector('.unread-badge-container');
+                            if (badge) {
+                                badge.innerHTML = `
+                                    <span class="text-[10px] px-2 py-1 bg-accent/90 text-white rounded-lg backdrop-blur-sm shadow-lg shadow-accent/20 transition-all duration-300"
+                                          title="Unread chapters: ${count}">
+                                        +${count}
+                                    </span>
+                                `;
+                                badge.classList.remove('hidden');
+                            }
+                        }
+                    }
+                });
+            }
+        } catch (err) {
+            console.debug('Failed to load unread count batch:', err);
+        }
+    }
+}
+
+function scheduleUnreadCounts() {
+    if ('requestIdleCallback' in window) {
+        requestIdleCallback(() => loadUnreadCounts(), { timeout: 1500 });
+    } else {
+        setTimeout(loadUnreadCounts, 300);
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', scheduleUnreadCounts);
+} else {
+    scheduleUnreadCounts();
 }
 </script>
 @endpush

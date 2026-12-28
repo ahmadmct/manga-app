@@ -4,12 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\ReadingHistory;
 use App\Services\MangaApiService;
+use Illuminate\Http\Request;
 
 class ChapterController extends Controller
 {
     public function __construct(protected MangaApiService $api) {}
 
-    public function show(string $chapterSlug)
+    public function show(Request $request, string $chapterSlug)
     {
         $chapterSlug = trim($chapterSlug, '/');
         $data = $this->api->getChapter($chapterSlug);
@@ -30,7 +31,28 @@ class ChapterController extends Controller
         // Resolve prev/next chapter slugs (prefer chapter payload, fallback to manga detail list)
         [$prevSlug, $nextSlug] = $this->resolvePrevNextChapterSlugs($chapter, $chapterSlug, $mangaSlug);
         
-        // Save to reading history
+        // Handle prefetch / JSON request for seamless next-chapter preloading
+        if ($request->wantsJson() || $request->ajax()) {
+            $formattedImages = [];
+            foreach ($images as $img) {
+                $rawUrl = $img['chapter_image_link'] ?? $img['image_link'] ?? $img['url'] ?? $img['link'] ?? (is_string($img) ? $img : '');
+                if ($rawUrl) {
+                    $formattedImages[] = needsProxy($rawUrl) ? route('img.proxy', ['url' => $rawUrl]) : $rawUrl;
+                }
+            }
+
+            return response()->json([
+                'success'      => true,
+                'chapterSlug'  => $chapterSlug,
+                'chapterTitle' => $chapterTitle,
+                'mangaSlug'    => $mangaSlug,
+                'images'       => $formattedImages,
+                'prevSlug'     => $prevSlug,
+                'nextSlug'     => $nextSlug,
+            ]);
+        }
+
+        // Save to reading history (only on actual page view)
         $this->saveToHistory($chapterSlug, $chapterTitle, $mangaSlug);
 
         return view('chapter.show', compact('chapter', 'images', 'chapterSlug', 'chapterTitle', 'mangaSlug', 'prevSlug', 'nextSlug'));
@@ -38,8 +60,8 @@ class ChapterController extends Controller
 
     private function extractMangaSlug(string $chapterSlug): string
     {
-        // Remove chapter number suffix patterns
-        $slug = preg_replace('/-chapter-[\d\w-]+(-bahasa-indonesia)?$/', '', $chapterSlug);
+        // Remove chapter number suffix patterns (including decimal chapters like 20.2)
+        $slug = preg_replace('/-chapter-[\d\w.-]+(-bahasa-indonesia)?$/i', '', $chapterSlug);
         return $slug ?: $chapterSlug;
     }
 

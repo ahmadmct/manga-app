@@ -154,6 +154,7 @@
 
             @if($nextSlug)
             <a href="{{ route('chapter.show', $nextSlug) }}" 
+               id="next-chapter-btn"
                class="flex items-center gap-2 bg-accent hover:bg-accent-dark text-white px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:shadow-lg hover:shadow-accent/30 flex-1 justify-center">
                 Next
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
@@ -314,9 +315,55 @@
         document.getElementById('progress-bar').style.width   = progress + '%';
         document.getElementById('progress-fill').style.width  = progress + '%';
         document.getElementById('current-page').textContent   = Math.max(1, Math.ceil((progress / 100) * totalPages));
+
+        if (progress >= 70) {
+            preloadNextChapter();
+        }
     }
 
     window.addEventListener('scroll', updateProgress, { passive: true });
+
+    // ── Smart Next Chapter Preloading ──
+    const nextChapterUrl = "{{ $nextSlug ? route('chapter.show', $nextSlug) : '' }}";
+    let nextChapterPrefetched = false;
+
+    function preloadNextChapter() {
+        if (!nextChapterUrl || nextChapterPrefetched) return;
+        nextChapterPrefetched = true;
+
+        // 1. Prefetch next chapter page in background
+        try {
+            const link = document.createElement('link');
+            link.rel = 'prefetch';
+            link.href = nextChapterUrl;
+            link.as = 'document';
+            document.head.appendChild(link);
+        } catch (err) {}
+
+        // 2. Fetch JSON manifest to pre-warm cache and preload top 4 images
+        fetch(nextChapterUrl, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        })
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+            if (data && Array.isArray(data.images)) {
+                data.images.slice(0, 4).forEach(imgUrl => {
+                    if (imgUrl) {
+                        const preloader = new Image();
+                        preloader.src = imgUrl;
+                    }
+                });
+            }
+        })
+        .catch(() => {});
+    }
+
+    const nextBtn = document.getElementById('next-chapter-btn');
+    if (nextBtn) {
+        nextBtn.addEventListener('mouseenter', preloadNextChapter, { once: true });
+        nextBtn.addEventListener('touchstart', preloadNextChapter, { once: true, passive: true });
+    }
 
     // ── Fullscreen ──
     function toggleFullscreen() {

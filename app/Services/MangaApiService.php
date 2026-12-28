@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Http\Client\Pool;
 
 class MangaApiService
 {
@@ -103,7 +105,76 @@ class MangaApiService
         return $this->cachedGet("v2_detail_{$slug}", function () use ($slug) {
             $data = $this->get("/manga/detail/{$slug}");
             return $this->normalizeMangaDetailResponse($data);
-        });
+        }, 7200);
+    }
+
+    /**
+     * Get cached manga detail by slug if available (no external HTTP call).
+     */
+    public function getCachedMangaDetail(string $slug): ?array
+    {
+        $slug = $this->cleanSlug($slug);
+        $cacheKey = 'manga_api_' . md5("v2_detail_{$slug}");
+        $data = Cache::get($cacheKey);
+
+        return is_array($data) ? $data : null;
+    }
+
+    /**
+     * Get multiple manga details concurrently using cache and Http::pool.
+     */
+    public function getMultipleMangaDetails(array $slugs): array
+    {
+        $results = [];
+        $missingSlugs = [];
+
+        foreach ($slugs as $rawSlug) {
+            $slug = $this->cleanSlug((string) $rawSlug);
+            if ($slug === '') {
+                continue;
+            }
+
+            $cached = $this->getCachedMangaDetail($slug);
+            if ($cached && !isset($cached['error'])) {
+                $results[$slug] = $cached;
+            } else {
+                $missingSlugs[] = $slug;
+            }
+        }
+
+        $missingSlugs = array_values(array_unique($missingSlugs));
+
+        if (!empty($missingSlugs)) {
+            $chunks = array_chunk($missingSlugs, 8);
+            foreach ($chunks as $chunk) {
+                try {
+                    $responses = Http::pool(fn (Pool $pool) => array_map(
+                        fn ($s) => $pool->timeout($this->timeout)->withHeaders([
+                            'Accept' => 'application/json',
+                            'User-Agent' => 'MangAlfa/1.0',
+                        ])->get($this->baseUrl . '/manga/detail/' . $s),
+                        $chunk
+                    ));
+
+                    foreach ($chunk as $idx => $s) {
+                        $resp = $responses[$idx] ?? null;
+                        if ($resp instanceof \Illuminate\Http\Client\Response && $resp->successful()) {
+                            $data = $resp->json() ?? [];
+                            $normalized = $this->normalizeMangaDetailResponse($data);
+                            if (is_array($normalized) && !isset($normalized['error']) && (!isset($normalized['status']) || $normalized['status'] !== false)) {
+                                $cacheKey = 'manga_api_' . md5("v2_detail_{$s}");
+                                Cache::put($cacheKey, $normalized, 7200);
+                                $results[$s] = $normalized;
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::error("Failed fetching chunk in getMultipleMangaDetails: " . $e->getMessage());
+                }
+            }
+        }
+
+        return $results;
     }
 
     /**
@@ -140,7 +211,7 @@ class MangaApiService
         return $this->cachedGet("v2_chapter_{$chapterSlug}", function () use ($chapterSlug) {
             $data = $this->get("/chapter/{$chapterSlug}");
             return $this->normalizeChapterResponse($data);
-        });
+        }, 86400);
     }
 
     /**
@@ -228,12 +299,14 @@ class MangaApiService
         $cacheKey = 'manga_api_' . md5($key);
 
         $data = Cache::get($cacheKey);
-        if ($data !== null) {
+        if ($data !== null && is_array($data) && !isset($data['error']) && (!isset($data['status']) || $data['status'] !== false)) {
             return $data;
         }
 
         $data = $callback();
-        Cache::put($cacheKey, $data, $ttl);
+        if (is_array($data) && !isset($data['error']) && (!isset($data['status']) || $data['status'] !== false)) {
+            Cache::put($cacheKey, $data, $ttl);
+        }
 
         return $data;
     }
@@ -338,8 +411,16 @@ class MangaApiService
             return $data;
         }
 
+        if (isset($data['status']) && $data['status'] === false) {
+            return ['error' => is_string($data['message'] ?? null) ? $data['message'] : 'Failed to retrieve manga detail'];
+        }
+
         // Some API variants return raw detail object (no wrapper)
         $detail = $data['manga_detail'] ?? $data;
+
+        if (empty($detail) || !is_array($detail)) {
+            return ['error' => 'No manga detail found'];
+        }
 
         if (is_array($detail)) {
             if (isset($detail['manga_endpoint']) && is_string($detail['manga_endpoint'])) {

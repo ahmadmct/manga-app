@@ -57,15 +57,16 @@ Route::get('/genre/{genre}', [MangaController::class, 'genre'])->name('manga.gen
 // Bookmarks (session-based)
 Route::post('/bookmarks/toggle', [BookmarkController::class, 'toggle'])->name('bookmarks.toggle');
 Route::get('/bookmarks', [BookmarkController::class, 'index'])->name('bookmarks.index');
+Route::get('/bookmarks/unread-counts', [BookmarkController::class, 'unreadCounts'])->name('bookmarks.unread_counts');
 
 // History
 Route::post('/history/add', [BookmarkController::class, 'addHistory'])->name('history.add');
 Route::get('/history', [BookmarkController::class, 'history'])->name('history.index');
+});
 
-
+// Image Proxy (independent from app.lock session to enable CDN Edge caching & prevents 302 image break)
 Route::get('/img-proxy', [App\Http\Controllers\ImageProxyController::class, 'proxy'])
     ->name('img.proxy');
-});
 Route::get('/test-wa', function () {
     \App\Services\WhatsAppService::kirimWA('Test pesan dari Laravel');
     return 'Pesan WA dikirim, cek log untuk detailnya.';

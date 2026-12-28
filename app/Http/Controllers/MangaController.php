@@ -19,7 +19,10 @@ class MangaController extends Controller
         $manga = $data['manga_list'] ?? [];
         $perPage = (int) ($data['per_page'] ?? $perPage);
 
-        return view('manga.index', compact('manga', 'page', 'perPage'));
+        $genresData = $this->api->getGenres();
+        $genres = $genresData['genres'] ?? [];
+
+        return view('manga.index', compact('manga', 'page', 'perPage', 'genres'));
     }
 
     public function show(string $slug)
@@ -27,11 +30,15 @@ class MangaController extends Controller
         $slug = trim($slug, '/');
         $data = $this->api->getMangaDetail($slug);
 
-        if (isset($data['error']) || empty($data)) {
+        if (isset($data['error']) || empty($data) || (isset($data['status']) && $data['status'] === false)) {
             abort(404);
         }
 
         $manga = $data['manga_detail'] ?? $data;
+        if (empty($manga) || (!is_array($manga)) || empty($manga['title'])) {
+            abort(404);
+        }
+
         $chapters = $manga['chapter_list'] ?? $manga['chapters'] ?? $manga['chapter'] ?? [];
 
         // Add to recently viewed

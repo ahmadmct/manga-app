@@ -43,8 +43,10 @@
             <!-- Time + actions -->
             <div class="flex items-center gap-3 flex-shrink-0">
                 <div class="text-right hidden sm:block">
+                    @if(!empty($item['read_at']))
                     <p class="text-xs text-slate-500">{{ \Carbon\Carbon::parse($item['read_at'])->diffForHumans() }}</p>
                     <p class="text-xs text-slate-700">{{ \Carbon\Carbon::parse($item['read_at'])->format('M d') }}</p>
+                    @endif
                 </div>
                 <a href="{{ route('chapter.show', $item['chapter_slug']) }}"
                    class="w-8 h-8 rounded-lg bg-accent/10 hover:bg-accent/20 border border-accent/20 flex items-center justify-center text-accent-light transition-all">

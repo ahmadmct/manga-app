@@ -173,21 +173,34 @@
             </a>
 
             <!-- Desktop Search -->
-            <form action="{{ route('search') }}" method="GET" class="hidden md:flex flex-1 max-w-md mx-8">
-                <div class="relative w-full">
-                    <input 
-                        type="text" 
-                        name="q" 
-                        placeholder="Search manga, manhwa..."
-                        value="{{ request('q') }}"
-                        class="w-full bg-dark-700 border border-purple-900/30 rounded-xl px-4 py-2 pl-10 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all"
-                        autocomplete="off"
-                    >
-                    <svg class="absolute left-3 top-2.5 w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                    </svg>
+            <div class="hidden md:flex flex-1 max-w-md mx-8 relative" id="desktop-search-container">
+                <form action="{{ route('search') }}" method="GET" class="w-full relative" id="desktop-search-form">
+                    <div class="relative w-full">
+                        <input 
+                            type="text" 
+                            name="q" 
+                            id="desktop-search-input"
+                            placeholder="Search manga, manhwa..."
+                            value="{{ request('q') }}"
+                            class="w-full bg-dark-700 border border-purple-900/30 rounded-xl px-4 py-2 pl-10 pr-9 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all"
+                            autocomplete="off"
+                        >
+                        <svg class="absolute left-3 top-2.5 w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                        <div id="desktop-search-spinner" class="hidden absolute right-3 top-2.5">
+                            <svg class="animate-spin w-4 h-4 text-accent-light" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                            </svg>
+                        </div>
+                    </div>
+                </form>
+
+                <!-- Desktop Autocomplete Dropdown -->
+                <div id="desktop-search-dropdown" class="hidden absolute top-full left-0 right-0 mt-2 bg-dark-900/95 backdrop-blur-xl border border-purple-900/40 rounded-2xl shadow-2xl z-50 overflow-hidden max-h-[440px] overflow-y-auto divide-y divide-dark-800/60">
                 </div>
-            </form>
+            </div>
 
             <!-- Desktop Nav -->
             <div class="hidden md:flex items-center gap-1">
@@ -215,11 +228,11 @@
 
             <!-- Mobile Search Button -->
             <div class="flex md:hidden items-center gap-3">
-                <a href="{{ route('search') }}" class="text-slate-400 hover:text-white">
+                <button type="button" id="mobile-search-open-btn" class="text-slate-400 hover:text-white p-1 transition-colors" aria-label="Open search">
                     <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                     </svg>
-                </a>
+                </button>
             </div>
         </div>
     </div>
@@ -267,6 +280,263 @@
     </div>
 </nav>
 @endif
+
+<!-- Mobile Search Modal Overlay -->
+<div id="mobile-search-modal" class="hidden fixed inset-0 z-50 bg-dark-950/95 backdrop-blur-md flex flex-col p-4 animate-fade-in">
+    <div class="flex items-center gap-3 mb-4">
+        <div class="relative flex-1">
+            <input 
+                type="text" 
+                id="mobile-search-input"
+                placeholder="Cari manga, manhwa, manhua..."
+                class="w-full bg-dark-800 border border-purple-900/40 rounded-xl px-4 py-2.5 pl-10 pr-9 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-accent"
+                autocomplete="off"
+            >
+            <svg class="absolute left-3 top-3 w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <div id="mobile-search-spinner" class="hidden absolute right-3 top-3">
+                <svg class="animate-spin w-4 h-4 text-accent-light" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                </svg>
+            </div>
+        </div>
+        <button type="button" id="mobile-search-close-btn" class="text-slate-400 hover:text-white px-2 py-1 text-sm font-medium transition-colors">
+            Tutup
+        </button>
+    </div>
+    
+    <!-- Mobile Search Results Container -->
+    <div id="mobile-search-results" class="flex-1 overflow-y-auto space-y-2 pb-16">
+        <div class="text-center text-slate-500 py-10 text-sm">
+            Ketik minimal 2 karakter untuk mencari komik...
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const searchApiUrl = "{{ route('search', [], false) }}";
+
+    function getTypeBadge(type) {
+        if (!type) return '';
+        const t = String(type).trim().toLowerCase();
+        if (t === 'manhwa') {
+            return '<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-blue-900/60 text-blue-300 border border-blue-700/40">Manhwa</span>';
+        } else if (t === 'manhua') {
+            return '<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-emerald-900/60 text-emerald-300 border border-emerald-700/40">Manhua</span>';
+        }
+        return '<span class="text-[10px] px-1.5 py-0.5 rounded font-semibold bg-purple-900/60 text-purple-300 border border-purple-700/40">Manga</span>';
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function renderDropdownHtml(results, query) {
+        if (!results || results.length === 0) {
+            return `
+                <div class="p-6 text-center text-sm text-slate-400">
+                    <p class="font-medium text-slate-300">Tidak ada komik ditemukan</p>
+                    <p class="text-xs text-slate-500 mt-1">Coba kata kunci lain atau periksa ejaan.</p>
+                </div>
+            `;
+        }
+
+        const itemsHtml = results.slice(0, 6).map((manga, idx) => {
+            const rawSlug = manga.slug || manga.endpoint || manga.manga_endpoint || '';
+            const slug = String(rawSlug).replace(/^\/+|\/+$/g, '');
+            const url = manga.url || `/manga/${slug}`;
+            const title = manga.title || 'Untitled';
+            const thumb = manga.thumb || manga.image || '';
+            const chapter = manga.chapter || manga.updated_on || '';
+            const badge = getTypeBadge(manga.type);
+
+            return `
+                <a href="${url}" class="search-result-item flex items-center gap-3 p-3 hover:bg-dark-800/80 transition-colors group cursor-pointer border-b border-dark-800/60 last:border-b-0" data-index="${idx}">
+                    <div class="w-10 h-14 rounded-lg bg-dark-800 overflow-hidden shrink-0 flex items-center justify-center border border-purple-900/20">
+                        ${thumb ? `<img src="${thumb}" alt="${escapeHtml(title)}" class="w-full h-full object-cover group-hover:scale-105 transition-transform" loading="lazy" onerror="this.remove()">` : ''}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2 mb-1">
+                            ${badge}
+                            ${chapter ? `<span class="text-[11px] text-slate-400 truncate">${escapeHtml(chapter)}</span>` : ''}
+                        </div>
+                        <h4 class="text-sm font-medium text-slate-200 group-hover:text-accent-light transition-colors truncate">${escapeHtml(title)}</h4>
+                    </div>
+                </a>
+            `;
+        }).join('');
+
+        const footerHtml = `
+            <div class="p-2.5 bg-dark-950/80 text-center border-t border-dark-800/80">
+                <a href="${searchApiUrl}?q=${encodeURIComponent(query)}" class="text-xs text-accent-light hover:text-white font-medium inline-flex items-center gap-1 transition-colors">
+                    Lihat semua hasil untuk "${escapeHtml(query)}" &rarr;
+                </a>
+            </div>
+        `;
+
+        return itemsHtml + footerHtml;
+    }
+
+    // --- Desktop Search ---
+    const desktopInput = document.getElementById('desktop-search-input');
+    const desktopDropdown = document.getElementById('desktop-search-dropdown');
+    const desktopSpinner = document.getElementById('desktop-search-spinner');
+    let desktopDebounce = null;
+    let selectedIdx = -1;
+
+    function closeDesktopDropdown() {
+        if (desktopDropdown) {
+            desktopDropdown.classList.add('hidden');
+            desktopDropdown.innerHTML = '';
+            selectedIdx = -1;
+        }
+    }
+
+    if (desktopInput && desktopDropdown) {
+        desktopInput.addEventListener('input', function () {
+            clearTimeout(desktopDebounce);
+            const query = this.value.trim();
+
+            if (query.length < 2) {
+                closeDesktopDropdown();
+                if (desktopSpinner) desktopSpinner.classList.add('hidden');
+                return;
+            }
+
+            if (desktopSpinner) desktopSpinner.classList.remove('hidden');
+
+            desktopDebounce = setTimeout(() => {
+                fetch(`${searchApiUrl}?q=${encodeURIComponent(query)}`, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                })
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                    if (desktopSpinner) desktopSpinner.classList.add('hidden');
+                    if (data && Array.isArray(data.results)) {
+                        desktopDropdown.innerHTML = renderDropdownHtml(data.results, query);
+                        desktopDropdown.classList.remove('hidden');
+                        selectedIdx = -1;
+                    }
+                })
+                .catch(err => {
+                    console.error('[Search error]', err);
+                    if (desktopSpinner) desktopSpinner.classList.add('hidden');
+                });
+            }, 300);
+        });
+
+        // Keyboard navigation for dropdown
+        desktopInput.addEventListener('keydown', function (e) {
+            const items = desktopDropdown.querySelectorAll('.search-result-item');
+            if (items.length === 0 || desktopDropdown.classList.contains('hidden')) return;
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                selectedIdx = (selectedIdx + 1) % items.length;
+                updateSelection(items);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                selectedIdx = (selectedIdx - 1 + items.length) % items.length;
+                updateSelection(items);
+            } else if (e.key === 'Enter') {
+                if (selectedIdx >= 0 && items[selectedIdx]) {
+                    e.preventDefault();
+                    items[selectedIdx].click();
+                }
+            } else if (e.key === 'Escape') {
+                closeDesktopDropdown();
+            }
+        });
+
+        function updateSelection(items) {
+            items.forEach((item, idx) => {
+                if (idx === selectedIdx) {
+                    item.classList.add('bg-dark-800');
+                    item.scrollIntoView({ block: 'nearest' });
+                } else {
+                    item.classList.remove('bg-dark-800');
+                }
+            });
+        }
+
+        // Close on click outside
+        document.addEventListener('click', function (e) {
+            if (!desktopInput.contains(e.target) && !desktopDropdown.contains(e.target)) {
+                closeDesktopDropdown();
+            }
+        });
+    }
+
+    // --- Mobile Search Modal ---
+    const mobileOpenBtn = document.getElementById('mobile-search-open-btn');
+    const mobileModal = document.getElementById('mobile-search-modal');
+    const mobileCloseBtn = document.getElementById('mobile-search-close-btn');
+    const mobileInput = document.getElementById('mobile-search-input');
+    const mobileResults = document.getElementById('mobile-search-results');
+    const mobileSpinner = document.getElementById('mobile-search-spinner');
+    let mobileDebounce = null;
+
+    if (mobileOpenBtn && mobileModal) {
+        mobileOpenBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            mobileModal.classList.remove('hidden');
+            if (mobileInput) {
+                mobileInput.value = '';
+                mobileInput.focus();
+            }
+            if (mobileResults) {
+                mobileResults.innerHTML = '<div class="text-center text-slate-500 py-10 text-sm">Ketik minimal 2 karakter untuk mencari komik...</div>';
+            }
+        });
+
+        mobileCloseBtn?.addEventListener('click', function () {
+            mobileModal.classList.add('hidden');
+        });
+
+        mobileInput?.addEventListener('input', function () {
+            clearTimeout(mobileDebounce);
+            const query = this.value.trim();
+
+            if (query.length < 2) {
+                if (mobileResults) {
+                    mobileResults.innerHTML = '<div class="text-center text-slate-500 py-10 text-sm">Ketik minimal 2 karakter untuk mencari komik...</div>';
+                }
+                if (mobileSpinner) mobileSpinner.classList.add('hidden');
+                return;
+            }
+
+            if (mobileSpinner) mobileSpinner.classList.remove('hidden');
+
+            mobileDebounce = setTimeout(() => {
+                fetch(`${searchApiUrl}?q=${encodeURIComponent(query)}`, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                })
+                .then(r => r.ok ? r.json() : null)
+                .then(data => {
+                    if (mobileSpinner) mobileSpinner.classList.add('hidden');
+                    if (data && Array.isArray(data.results)) {
+                        mobileResults.innerHTML = renderDropdownHtml(data.results, query);
+                    }
+                })
+                .catch(err => {
+                    console.error('[Mobile search error]', err);
+                    if (mobileSpinner) mobileSpinner.classList.add('hidden');
+                });
+            }, 300);
+        });
+    }
+});
+</script>
 
 @stack('scripts')
 </body>

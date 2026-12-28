@@ -5,7 +5,10 @@
 @section('content')
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 animate-fade-in">
     <div class="flex items-center justify-between mb-6">
-        <h1 class="font-display font-700 text-2xl text-white">Browse Manga</h1>
+        <div>
+            <h1 class="font-display font-700 text-2xl text-white">Browse Manga</h1>
+            <p class="text-xs text-slate-400 mt-0.5">Jelajahi komik terbaru berdasarkan genre dan kategori</p>
+        </div>
         <div class="flex items-center gap-3">
             <form method="GET" class="flex items-center gap-2">
                 <input type="hidden" name="page" value="1">
@@ -21,12 +24,79 @@
         </div>
     </div>
 
+    <!-- Genre Filter Section -->
+    @if(!empty($genres))
+    @php
+        $validGenres = array_values(array_filter($genres, fn($g) => ($g['count'] ?? 0) > 0));
+        usort($validGenres, fn($a, $b) => ($b['count'] ?? 0) <=> ($a['count'] ?? 0));
+    @endphp
+    <div class="mb-8 bg-dark-900/60 border border-purple-900/20 rounded-2xl p-4">
+        <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-accent-light" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/>
+                </svg>
+                <h2 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">Filter Berdasarkan Genre</h2>
+                <span class="text-[11px] text-slate-500">({{ count($validGenres) }} Genre Tersedia)</span>
+            </div>
+            
+            <button type="button" id="toggle-all-genres-btn" class="text-xs text-accent-light hover:text-white font-medium flex items-center gap-1 transition-colors cursor-pointer">
+                <span id="toggle-btn-text">Lihat Semua</span>
+                <svg id="toggle-btn-icon" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Genre Search Input (shown when expanded) -->
+        <div id="genre-search-box" class="hidden mb-3">
+            <div class="relative max-w-xs">
+                <input 
+                    type="text" 
+                    id="genre-filter-input" 
+                    placeholder="Cari nama genre..." 
+                    class="w-full bg-dark-800 border border-purple-900/40 rounded-xl px-3 py-1.5 pl-8 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-accent"
+                >
+                <svg class="absolute left-2.5 top-2 w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
+            </div>
+        </div>
+
+        <!-- Initial/Popular Genre Chips -->
+        <div class="flex flex-wrap gap-2" id="genres-container">
+            <a href="{{ route('manga.index') }}" 
+               class="genre-chip px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer bg-accent text-white border-accent shadow-md shadow-accent/30">
+                Semua Komik
+            </a>
+
+            @foreach($validGenres as $idx => $g)
+            @php
+                $gId = $g['genre_id'] ?? $g['endpoint'] ?? $g['name'] ?? '';
+                $gName = $g['genre_name'] ?? $g['name'] ?? '';
+                $count = $g['count'] ?? 0;
+                $formattedCount = $count >= 1000 ? round($count / 1000, 1) . 'k' : $count;
+                $isExtra = $idx >= 18;
+            @endphp
+            <a href="{{ route('manga.genre', $gId) }}" 
+               data-genre-name="{{ strtolower($gName) }}"
+               class="genre-chip px-3 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer {{ $isExtra ? 'extra-genre hidden' : '' }} bg-dark-800 text-slate-300 border-dark-600 hover:border-accent/40 hover:text-white">
+                {{ $gName }}
+                @if($count > 0)
+                <span class="text-[10px] text-slate-500 ml-0.5">({{ $formattedCount }})</span>
+                @endif
+            </a>
+            @endforeach
+        </div>
+    </div>
+    @endif
+
     @if(!empty($manga))
     <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3 md:gap-4 mb-8">
         @foreach($manga as $item)
         @php $slug = trim(($item['endpoint'] ?? $item['manga_endpoint'] ?? Str::slug($item['title'] ?? 'manga')), '/'); @endphp
         <a href="{{ route('manga.show', $slug) }}" class="manga-card group block">
-            <div class="relative rounded-xl overflow-hidden bg-dark-800 aspect-[2/3] mb-2">
+            <div class="relative rounded-xl overflow-hidden bg-dark-800 aspect-[2/3] mb-2 border border-purple-900/20">
                 <img 
                     src="{{ $item['thumb'] ?? $item['image'] ?? '' }}" 
                     alt="{{ $item['title'] ?? '' }}"
@@ -36,7 +106,7 @@
                 >
                 @if(!empty($item['type']))
                 <div class="absolute top-1.5 right-1.5">
-                    <span class="text-xs px-1.5 py-0.5 bg-black/60 rounded text-slate-300 text-[10px]">{{ $item['type'] }}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 bg-black/70 rounded text-slate-200 backdrop-blur-sm">{{ $item['type'] }}</span>
                 </div>
                 @endif
                 @if(!empty($item['chapter']))
@@ -74,3 +144,46 @@
     @endif
 </div>
 @endsection
+
+@push('scripts')
+<script>
+    const toggleGenresBtn = document.getElementById('toggle-all-genres-btn');
+    const toggleBtnText = document.getElementById('toggle-btn-text');
+    const toggleBtnIcon = document.getElementById('toggle-btn-icon');
+    const genreSearchBox = document.getElementById('genre-search-box');
+    const genreFilterInput = document.getElementById('genre-filter-input');
+    let genresExpanded = false;
+
+    toggleGenresBtn?.addEventListener('click', function () {
+        genresExpanded = !genresExpanded;
+        const extraGenres = document.querySelectorAll('.extra-genre');
+
+        if (genresExpanded) {
+            extraGenres.forEach(el => el.classList.remove('hidden'));
+            genreSearchBox.classList.remove('hidden');
+            toggleBtnText.textContent = 'Ciutkan';
+            toggleBtnIcon.classList.add('rotate-180');
+            genreFilterInput?.focus();
+        } else {
+            extraGenres.forEach(el => el.classList.add('hidden'));
+            genreSearchBox.classList.add('hidden');
+            toggleBtnText.textContent = 'Lihat Semua';
+            toggleBtnIcon.classList.remove('rotate-180');
+            if (genreFilterInput) genreFilterInput.value = '';
+            document.querySelectorAll('.genre-chip').forEach(el => el.classList.remove('hidden'));
+        }
+    });
+
+    genreFilterInput?.addEventListener('input', function () {
+        const val = this.value.trim().toLowerCase();
+        document.querySelectorAll('.genre-chip[data-genre-name]').forEach(chip => {
+            const name = chip.getAttribute('data-genre-name') || '';
+            if (!val || name.includes(val)) {
+                chip.classList.remove('hidden');
+            } else {
+                chip.classList.add('hidden');
+            }
+        });
+    });
+</script>
+@endpush
