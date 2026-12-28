@@ -28,8 +28,8 @@ class ChapterController extends Controller
         $mangaSlug = $this->extractMangaSlug($chapterSlug);
         $mangaSlug = $this->resolveMangaSlug($chapter, $chapterSlug, $mangaSlug);
 
-        // Resolve prev/next chapter slugs (prefer chapter payload, fallback to manga detail list)
-        [$prevSlug, $nextSlug] = $this->resolvePrevNextChapterSlugs($chapter, $chapterSlug, $mangaSlug);
+        // Resolve prev/next chapter slugs and normalized chapter list (for quick jump dropdown)
+        [$prevSlug, $nextSlug, $chapterList] = $this->resolvePrevNextChapterSlugs($chapter, $chapterSlug, $mangaSlug);
         
         // Handle prefetch / JSON request for seamless next-chapter preloading
         if ($request->wantsJson() || $request->ajax()) {
@@ -55,7 +55,7 @@ class ChapterController extends Controller
         // Save to reading history (only on actual page view) and preserve prior scroll progress
         $savedProgress = $this->saveToHistory($chapterSlug, $chapterTitle, $mangaSlug);
 
-        return view('chapter.show', compact('chapter', 'images', 'chapterSlug', 'chapterTitle', 'mangaSlug', 'prevSlug', 'nextSlug', 'savedProgress'));
+        return view('chapter.show', compact('chapter', 'images', 'chapterSlug', 'chapterTitle', 'mangaSlug', 'prevSlug', 'nextSlug', 'savedProgress', 'chapterList'));
     }
 
     private function extractMangaSlug(string $chapterSlug): string
@@ -166,7 +166,7 @@ class ChapterController extends Controller
     }
 
     /**
-     * @return array{0:string,1:string} [prevSlug, nextSlug]
+     * @return array{0:string,1:string,2:array<int,array{slug:string,title:string,number:float|null}>} [prevSlug, nextSlug, chapterList]
      */
     private function resolvePrevNextChapterSlugs(array $chapter, string $chapterSlug, string $mangaSlug): array
     {
@@ -184,20 +184,19 @@ class ChapterController extends Controller
         $prevSlug = trim($prevSlug, '/');
         $nextSlug = trim($nextSlug, '/');
 
-        // The chapter endpoint may provide only one direction. Keep it, but
-        // still resolve the missing direction from the manga chapter list.
-        // Fallback: derive missing directions from manga detail chapter list.
+        // Fallback: derive missing directions and quick chapter list from manga detail.
         $detail = $this->api->getMangaDetail($mangaSlug);
         $manga = $detail['manga_detail'] ?? $detail;
         $chapters = $manga['chapter_list'] ?? $manga['chapters'] ?? $manga['chapter'] ?? [];
 
         if (!is_array($chapters) || $chapters === []) {
-            return [$prevSlug, $nextSlug];
+            return [$prevSlug, $nextSlug, []];
         }
 
         $currentSlug = trim((string) ($chapter['chapter_endpoint'] ?? $chapterSlug), '/');
         $currentIndex = null;
         $entries = [];
+        $chapterList = [];
 
         foreach (array_values($chapters) as $i => $ch) {
             if (!is_array($ch)) {
@@ -206,18 +205,26 @@ class ChapterController extends Controller
 
             $slug = trim((string) ($ch['chapter_endpoint'] ?? $ch['endpoint'] ?? ''), '/');
             $title = (string) ($ch['chapter_title'] ?? $ch['title'] ?? $slug);
+            $number = $this->extractChapterNumber($title . ' ' . $slug);
             $entries[] = [
                 'index' => $i,
                 'slug' => $slug,
-                'number' => $this->extractChapterNumber($title . ' ' . $slug),
+                'number' => $number,
             ];
+            if ($slug !== '') {
+                $chapterList[] = [
+                    'slug' => $slug,
+                    'title' => $title ?: $slug,
+                    'number' => $number,
+                ];
+            }
             if ($slug !== '' && $slug === $currentSlug) {
                 $currentIndex = $i;
             }
         }
 
         if ($currentIndex === null) {
-            return [$prevSlug, $nextSlug];
+            return [$prevSlug, $nextSlug, $chapterList];
         }
 
         $current = collect($entries)->firstWhere('index', $currentIndex);
@@ -247,7 +254,7 @@ class ChapterController extends Controller
             }
         }
 
-        return [$prevSlug, $nextSlug];
+        return [$prevSlug, $nextSlug, $chapterList];
     }
 
     private function extractChapterNumber(string $value): ?float

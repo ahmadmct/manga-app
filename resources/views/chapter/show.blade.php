@@ -4,15 +4,33 @@
 
 @push('head')
 <style>
+    :root {
+        --reader-max-width: 800px;
+        --reader-gap: 0px;
+    }
     body { overflow-x: hidden; }
+    #pages-container {
+        display: flex;
+        flex-direction: column;
+        gap: var(--reader-gap);
+    }
     .reader-image { 
         display: block; 
         width: 100%; 
-        max-width: 800px;
+        max-width: var(--reader-max-width);
         margin: 0 auto;
         user-select: none;
         -webkit-user-drag: none;
         pointer-events: none;
+    }
+    #reader-dimmer {
+        position: fixed;
+        inset: 0;
+        background: #000;
+        opacity: 0;
+        pointer-events: none;
+        z-index: 35;
+        transition: opacity 0.2s ease;
     }
 
     /* Controls hidden state */
@@ -48,7 +66,7 @@
         min-height: 400px;
         display: block;
         width: 100%;
-        max-width: 800px;
+        max-width: var(--reader-max-width);
         margin: 0 auto;
     }
 
@@ -69,32 +87,172 @@
 <!-- Reading Progress Bar -->
 <div class="progress-bar" id="progress-bar" style="width: 0%"></div>
 
+<!-- Night Reading Dimmer Overlay -->
+<div id="reader-dimmer" aria-hidden="true"></div>
+
 <!-- Top Bar -->
 <div class="reader-top-bar glass fixed top-0 left-0 right-0 z-40 border-b border-purple-900/20 px-4 py-3" id="reader-top-bar" style="margin-top: 56px;">
-    <div class="max-w-3xl mx-auto flex items-center justify-between">
-        <a href="{{ route('manga.show', $mangaSlug) }}" class="flex items-center gap-2 text-slate-300 hover:text-white transition-colors">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
+        <a href="{{ route('manga.show', $mangaSlug) }}" class="flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors min-w-0">
+            <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
             </svg>
-            <span class="text-sm truncate max-w-40">{{ $mangaSlug }}</span>
+            <span class="text-sm truncate max-w-28 sm:max-w-40">{{ $mangaSlug }}</span>
         </a>
-        <div class="text-center">
-            <p class="text-xs font-medium text-white truncate max-w-48">{{ $chapterTitle ?: $chapterSlug }}</p>
+        <div class="text-center min-w-0 flex-1">
+            @if(!empty($chapterList))
+            <button type="button" onclick="openChapterDrawer()" class="inline-flex items-center gap-1 text-xs font-medium text-white hover:text-accent-light transition-colors max-w-full">
+                <span class="truncate max-w-36 sm:max-w-52">{{ $chapterTitle ?: $chapterSlug }}</span>
+                <svg class="w-3.5 h-3.5 flex-shrink-0 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+            @else
+            <p class="text-xs font-medium text-white truncate max-w-48 mx-auto">{{ $chapterTitle ?: $chapterSlug }}</p>
+            @endif
             <p class="text-xs text-slate-500" id="page-indicator">Page <span id="current-page">0</span> / {{ count($images) }}</p>
         </div>
-        <button onclick="toggleFullscreen()" class="text-slate-400 hover:text-white transition-colors">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
-            </svg>
-        </button>
+        <div class="flex items-center gap-2 flex-shrink-0">
+            <button type="button" onclick="toggleSettingsPanel()" id="settings-toggle-btn" class="text-slate-400 hover:text-white p-1 transition-colors" title="Pengaturan reader" aria-label="Pengaturan reader">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                </svg>
+            </button>
+            <button type="button" onclick="toggleFullscreen()" class="text-slate-400 hover:text-white p-1 transition-colors" title="Fullscreen" aria-label="Fullscreen">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                </svg>
+            </button>
+        </div>
     </div>
+</div>
+
+<!-- Quick Chapter Drawer -->
+@if(!empty($chapterList))
+<div id="chapter-drawer" class="fixed inset-0 z-50 hidden" onclick="closeChapterDrawer()">
+    <div class="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+    <div class="relative z-10 flex items-end sm:items-center justify-center min-h-full p-0 sm:p-4">
+        <div class="w-full sm:max-w-md bg-dark-900 border border-purple-900/30 rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[75vh]" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between px-4 py-3.5 border-b border-dark-600">
+                <div>
+                    <h3 class="text-sm font-semibold text-white">Pilih Chapter ({{ count($chapterList) }})</h3>
+                    <a href="{{ route('manga.show', $mangaSlug) }}" class="text-[11px] text-accent-light hover:text-accent">← Halaman detail manga</a>
+                </div>
+                <button type="button" onclick="closeChapterDrawer()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-700 transition-colors" aria-label="Tutup">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="p-3 border-b border-dark-600/80">
+                <input
+                    type="text"
+                    id="drawer-chapter-search"
+                    placeholder="Cari nomor atau judul chapter..."
+                    class="w-full bg-dark-800 border border-dark-600 focus:border-accent/60 focus:outline-none rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500"
+                    autocomplete="off"
+                >
+            </div>
+            <div class="overflow-y-auto divide-y divide-dark-700/70 flex-1" id="drawer-chapter-list">
+                @foreach($chapterList as $item)
+                @php $isCurrent = $item['slug'] === $chapterSlug; @endphp
+                <a href="{{ route('chapter.show', $item['slug']) }}"
+                   data-search="{{ strtolower($item['title'] . ' ' . $item['slug'] . ' ' . ($item['number'] ?? '')) }}"
+                   data-current="{{ $isCurrent ? '1' : '0' }}"
+                   class="drawer-chapter-item flex items-center justify-between px-4 py-3 text-xs transition-colors {{ $isCurrent ? 'bg-accent/20 text-accent-light font-semibold' : 'text-slate-300 hover:bg-dark-800 hover:text-white' }}">
+                    <span class="truncate pr-2">{{ $item['title'] }}</span>
+                    @if($isCurrent)
+                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-accent/30 text-accent-light flex-shrink-0">Aktif</span>
+                    @endif
+                </a>
+                @endforeach
+            </div>
+            <div id="drawer-chapter-empty" class="hidden py-8 text-center text-xs text-slate-500">
+                Tidak ada chapter yang cocok.
+            </div>
+        </div>
+    </div>
+</div>
+@endif
+
+<!-- Reader Settings Drawer -->
+<div id="reader-settings-panel" class="fixed inset-0 z-50 hidden" onclick="closeSettingsPanel()">
+    <div class="absolute inset-0 bg-black/60 backdrop-blur-sm"></div>
+    <div class="relative z-10 flex items-end sm:items-center justify-center min-h-full p-0 sm:p-4">
+        <div class="w-full sm:max-w-sm bg-dark-900 border border-purple-900/30 rounded-t-3xl sm:rounded-2xl shadow-2xl p-5 space-y-5" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Pengaturan Reader</h3>
+                <button type="button" onclick="closeSettingsPanel()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-700 transition-colors" aria-label="Tutup">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Width -->
+            <div>
+                <p class="text-xs text-slate-400 mb-2">Lebar Gambar</p>
+                <div class="grid grid-cols-4 gap-1.5 text-xs">
+                    <button type="button" data-width="640px" onclick="setReaderWidth('640px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Kecil</button>
+                    <button type="button" data-width="800px" onclick="setReaderWidth('800px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Normal</button>
+                    <button type="button" data-width="1000px" onclick="setReaderWidth('1000px')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Lebar</button>
+                    <button type="button" data-width="100%" onclick="setReaderWidth('100%')" class="setting-width-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Penuh</button>
+                </div>
+            </div>
+
+            <!-- Gap -->
+            <div>
+                <p class="text-xs text-slate-400 mb-2">Jarak Antar Panel</p>
+                <div class="grid grid-cols-3 gap-1.5 text-xs">
+                    <button type="button" data-gap="0px" onclick="setReaderGap('0px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Rapat</button>
+                    <button type="button" data-gap="12px" onclick="setReaderGap('12px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Sedang</button>
+                    <button type="button" data-gap="24px" onclick="setReaderGap('24px')" class="setting-gap-btn py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 transition-colors">Lebar</button>
+                </div>
+            </div>
+
+            <!-- Brightness / Dimmer -->
+            <div>
+                <div class="flex items-center justify-between text-xs mb-2">
+                    <span class="text-slate-400">Kecerahan Baca Malam</span>
+                    <span class="text-accent-light font-medium" id="brightness-label">100%</span>
+                </div>
+                <input type="range" id="brightness-slider" min="40" max="100" step="5" value="100" oninput="setReaderBrightness(this.value)" class="w-full accent-purple-500 cursor-pointer">
+            </div>
+
+            <!-- Auto-scroll -->
+            <div class="pt-3 border-t border-dark-700 space-y-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs text-slate-400">Auto-Scroll</span>
+                    <button type="button" id="autoscroll-toggle-btn" onclick="toggleAutoScroll()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-dark-800 border border-dark-600 text-slate-300 hover:text-white transition-colors">
+                        Mulai
+                    </button>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between text-xs mb-1.5">
+                        <span class="text-slate-500">Kecepatan</span>
+                        <span class="text-slate-300" id="autoscroll-speed-label">3</span>
+                    </div>
+                    <input type="range" id="autoscroll-speed-slider" min="1" max="10" step="1" value="3" oninput="setAutoScrollSpeed(this.value)" class="w-full accent-purple-500 cursor-pointer">
+                </div>
+            </div>
+
+            <div class="pt-2 flex justify-end">
+                <button type="button" onclick="resetReaderSettings()" class="text-xs text-slate-500 hover:text-white transition-colors">
+                    Reset default
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Floating Auto-Scroll Pill -->
+<div id="autoscroll-pill" class="fixed right-4 bottom-24 z-40 hidden">
+    <button type="button" onclick="stopAutoScroll()" class="glass border border-accent/50 rounded-full px-3.5 py-2 text-xs font-medium text-white shadow-xl flex items-center gap-2 hover:bg-accent/20 transition-colors">
+        <span class="w-2 h-2 rounded-full bg-accent-light animate-pulse"></span>
+        Auto-scroll · Berhenti
+    </button>
 </div>
 
 <!-- Reader Container -->
 <div class="reader-container min-h-screen pt-28 pb-[calc(7rem+env(safe-area-inset-bottom))] bg-dark-950" id="reader-container" onclick="handleReaderClick(event)">
     
     @if(!empty($images))
-    <div id="pages-container" class="space-y-0">
+    <div id="pages-container">
         @foreach($images as $index => $image)
         @php
             $imgUrl = $image['chapter_image_link'] ?? $image['image_link'] ?? $image['url'] ?? $image['link'] ?? (is_string($image) ? $image : '');
@@ -163,11 +321,19 @@
             <div class="flex-1"></div>
             @endif
 
+            @if(!empty($chapterList))
+            <button type="button" onclick="openChapterDrawer()"
+               class="flex items-center gap-1.5 text-slate-400 hover:text-accent-light text-xs transition-colors px-2">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+                Chapters
+            </button>
+            @else
             <a href="{{ route('manga.show', $mangaSlug) }}" 
                class="flex items-center gap-1.5 text-slate-500 hover:text-accent-light text-xs transition-colors px-2">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
                 Chapters
             </a>
+            @endif
 
             @if($nextSlug)
             <a href="{{ route('chapter.show', $nextSlug) }}" 
@@ -230,8 +396,10 @@
     }
 
     // ── Auto-hide after 3 seconds of inactivity ──
+    let drawerOpen = false;
     function resetHideTimer() {
         clearTimeout(autoHideTimer);
+        if (drawerOpen) return;
         autoHideTimer = setTimeout(() => {
             hideControls();
         }, 3000);
@@ -476,8 +644,227 @@
         }
     }
 
+    // ── Reader Settings (persisted in localStorage) ──
+    const SETTINGS_KEY = 'mangalfa_reader_settings';
+    const DEFAULT_SETTINGS = { width: '800px', gap: '0px', brightness: 100, autoScrollSpeed: 3 };
+    let readerSettings = { ...DEFAULT_SETTINGS };
+
+    try {
+        const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+        if (stored && typeof stored === 'object') {
+            readerSettings = { ...DEFAULT_SETTINGS, ...stored };
+        }
+    } catch (err) {}
+
+    function saveReaderSettings() {
+        try {
+            localStorage.setItem(SETTINGS_KEY, JSON.stringify(readerSettings));
+        } catch (err) {}
+    }
+
+    function applyReaderSettings() {
+        const root = document.documentElement;
+        root.style.setProperty('--reader-max-width', readerSettings.width || '800px');
+        root.style.setProperty('--reader-gap', readerSettings.gap || '0px');
+
+        const brightness = Math.max(40, Math.min(100, parseInt(readerSettings.brightness, 10) || 100));
+        const dimmer = document.getElementById('reader-dimmer');
+        if (dimmer) dimmer.style.opacity = String((100 - brightness) / 100 * 0.85);
+
+        const brightnessSlider = document.getElementById('brightness-slider');
+        const brightnessLabel = document.getElementById('brightness-label');
+        if (brightnessSlider) brightnessSlider.value = String(brightness);
+        if (brightnessLabel) brightnessLabel.textContent = brightness + '%';
+
+        const speed = Math.max(1, Math.min(10, parseInt(readerSettings.autoScrollSpeed, 10) || 3));
+        const speedSlider = document.getElementById('autoscroll-speed-slider');
+        const speedLabel = document.getElementById('autoscroll-speed-label');
+        if (speedSlider) speedSlider.value = String(speed);
+        if (speedLabel) speedLabel.textContent = String(speed);
+
+        const activeCls = 'py-2 rounded-xl border border-accent/60 bg-accent/20 text-accent-light font-medium transition-colors';
+        const inactiveCls = 'py-2 rounded-xl border border-dark-600 bg-dark-800 text-slate-300 hover:text-white transition-colors';
+
+        document.querySelectorAll('.setting-width-btn').forEach(btn => {
+            btn.className = 'setting-width-btn ' + (btn.dataset.width === readerSettings.width ? activeCls : inactiveCls);
+        });
+        document.querySelectorAll('.setting-gap-btn').forEach(btn => {
+            btn.className = 'setting-gap-btn ' + (btn.dataset.gap === readerSettings.gap ? activeCls : inactiveCls);
+        });
+    }
+
+    function setReaderWidth(val) {
+        readerSettings.width = val;
+        applyReaderSettings();
+        saveReaderSettings();
+    }
+
+    function setReaderGap(val) {
+        readerSettings.gap = val;
+        applyReaderSettings();
+        saveReaderSettings();
+    }
+
+    function setReaderBrightness(val) {
+        readerSettings.brightness = Math.max(40, Math.min(100, parseInt(val, 10) || 100));
+        applyReaderSettings();
+        saveReaderSettings();
+    }
+
+    function setAutoScrollSpeed(val) {
+        readerSettings.autoScrollSpeed = Math.max(1, Math.min(10, parseInt(val, 10) || 3));
+        applyReaderSettings();
+        saveReaderSettings();
+    }
+
+    function resetReaderSettings() {
+        readerSettings = { ...DEFAULT_SETTINGS };
+        stopAutoScroll();
+        applyReaderSettings();
+        saveReaderSettings();
+    }
+
+    applyReaderSettings();
+
+    // ── Auto-scroll ──
+    let autoScrollRaf = null;
+    let autoScrollActive = false;
+    let autoScrollLastTime = 0;
+
+    function updateAutoScrollUI() {
+        const toggleBtn = document.getElementById('autoscroll-toggle-btn');
+        const pill = document.getElementById('autoscroll-pill');
+        if (toggleBtn) {
+            toggleBtn.textContent = autoScrollActive ? 'Berhenti' : 'Mulai';
+            toggleBtn.className = autoScrollActive
+                ? 'px-3 py-1.5 rounded-xl text-xs font-medium bg-accent text-white hover:bg-accent-dark transition-colors'
+                : 'px-3 py-1.5 rounded-xl text-xs font-medium bg-dark-800 border border-dark-600 text-slate-300 hover:text-white transition-colors';
+        }
+        if (pill) pill.classList.toggle('hidden', !autoScrollActive);
+    }
+
+    function autoScrollStep(now) {
+        if (!autoScrollActive) return;
+        if (drawerOpen || document.visibilityState === 'hidden') {
+            autoScrollLastTime = now;
+            autoScrollRaf = requestAnimationFrame(autoScrollStep);
+            return;
+        }
+        const dt = Math.min(64, now - (autoScrollLastTime || now));
+        autoScrollLastTime = now;
+        const speed = Math.max(1, Math.min(10, parseInt(readerSettings.autoScrollSpeed, 10) || 3));
+        const pxPerSec = 35 + (speed - 1) * 28;
+        window.scrollBy(0, (pxPerSec * dt) / 1000);
+
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        if ((window.pageYOffset || document.documentElement.scrollTop) >= maxScroll - 2) {
+            stopAutoScroll();
+            return;
+        }
+        autoScrollRaf = requestAnimationFrame(autoScrollStep);
+    }
+
+    function startAutoScroll() {
+        if (autoScrollActive) return;
+        resumeActive = false;
+        resumeStabilizeUntil = 0;
+        autoScrollActive = true;
+        autoScrollLastTime = performance.now();
+        updateAutoScrollUI();
+        autoScrollRaf = requestAnimationFrame(autoScrollStep);
+    }
+
+    function stopAutoScroll() {
+        autoScrollActive = false;
+        if (autoScrollRaf) {
+            cancelAnimationFrame(autoScrollRaf);
+            autoScrollRaf = null;
+        }
+        updateAutoScrollUI();
+    }
+
+    function toggleAutoScroll() {
+        autoScrollActive ? stopAutoScroll() : startAutoScroll();
+    }
+
+    // ── Quick Chapter Drawer & Settings Panel ──
+    const chapterDrawer = document.getElementById('chapter-drawer');
+    const settingsPanel = document.getElementById('reader-settings-panel');
+
+    function syncDrawerState() {
+        drawerOpen = Boolean(
+            (chapterDrawer && !chapterDrawer.classList.contains('hidden')) ||
+            (settingsPanel && !settingsPanel.classList.contains('hidden'))
+        );
+        document.body.style.overflow = drawerOpen ? 'hidden' : '';
+        if (drawerOpen) {
+            clearTimeout(autoHideTimer);
+        } else {
+            resetHideTimer();
+        }
+    }
+
+    function openChapterDrawer() {
+        if (!chapterDrawer) return;
+        closeSettingsPanel();
+        showControls();
+        chapterDrawer.classList.remove('hidden');
+        syncDrawerState();
+        const activeItem = chapterDrawer.querySelector('.drawer-chapter-item[data-current="1"]');
+        if (activeItem) {
+            requestAnimationFrame(() => activeItem.scrollIntoView({ block: 'center' }));
+        }
+    }
+
+    function closeChapterDrawer() {
+        if (!chapterDrawer) return;
+        chapterDrawer.classList.add('hidden');
+        syncDrawerState();
+    }
+
+    function toggleSettingsPanel() {
+        if (!settingsPanel) return;
+        if (settingsPanel.classList.contains('hidden')) {
+            closeChapterDrawer();
+            showControls();
+            settingsPanel.classList.remove('hidden');
+        } else {
+            settingsPanel.classList.add('hidden');
+        }
+        syncDrawerState();
+    }
+
+    function closeSettingsPanel() {
+        if (!settingsPanel) return;
+        settingsPanel.classList.add('hidden');
+        syncDrawerState();
+    }
+
+    const drawerSearchInput = document.getElementById('drawer-chapter-search');
+    if (drawerSearchInput) {
+        drawerSearchInput.addEventListener('input', () => {
+            const q = drawerSearchInput.value.trim().toLowerCase();
+            let visible = 0;
+            document.querySelectorAll('#drawer-chapter-list .drawer-chapter-item').forEach(item => {
+                const match = q === '' || (item.dataset.search || '').includes(q);
+                item.classList.toggle('hidden', !match);
+                if (match) visible++;
+            });
+            const empty = document.getElementById('drawer-chapter-empty');
+            if (empty) empty.classList.toggle('hidden', visible > 0);
+        });
+    }
+
     // ── Keyboard shortcuts ──
     document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && drawerOpen) {
+            closeChapterDrawer();
+            closeSettingsPanel();
+            return;
+        }
+        if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+            return;
+        }
         if (['ArrowDown', 'PageDown', 'ArrowUp', 'PageUp'].includes(e.key) && resumeActive) {
             resumeActive = false;
             resumeStabilizeUntil = 0;
