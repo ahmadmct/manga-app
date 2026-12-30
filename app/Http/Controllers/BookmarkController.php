@@ -444,7 +444,9 @@ class BookmarkController extends Controller
         }
 
         $lastReadSlug = trim((string) $lastReadChapterSlug, '/');
+        $lastReadKey = extractChapterKey($lastReadSlug);
         $idx = null;
+        $keyMatchIdx = null;
 
         foreach (array_values($chapters) as $i => $ch) {
             if (!is_array($ch)) {
@@ -455,8 +457,12 @@ class BookmarkController extends Controller
                 $idx = $i;
                 break;
             }
+            if ($keyMatchIdx === null && $lastReadKey !== null && $chSlug !== '' && extractChapterKey($chSlug) === $lastReadKey) {
+                $keyMatchIdx = $i;
+            }
         }
 
+        $idx = $idx ?? $keyMatchIdx;
         if ($idx === null) {
             return null;
         }

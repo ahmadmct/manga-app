@@ -48,11 +48,24 @@ class MangaController extends Controller
             ? Bookmark::where('user_id', auth()->id())->where('manga_slug', $slug)->exists()
             : in_array($slug, array_column(session('bookmarks', []), 'slug'));
         $readChapterSlugs = [];
+        $readChapterKeys = [];
         $lastRead = null;
+
+        $historyMangaSlugs = [$slug];
+        if (!empty($chapters)) {
+            $sampleCh = reset($chapters);
+            $sampleEndpoint = trim((string) ($sampleCh['chapter_endpoint'] ?? $sampleCh['endpoint'] ?? ''), '/');
+            $samplePrefix = $sampleEndpoint !== ''
+                ? preg_replace('/-chapter-[\d\w.-]+(-bahasa-indonesia)?$/i', '', $sampleEndpoint)
+                : '';
+            if (is_string($samplePrefix) && $samplePrefix !== '' && $samplePrefix !== $slug) {
+                $historyMangaSlugs[] = $samplePrefix;
+            }
+        }
 
         if (auth()->check()) {
             $histories = ReadingHistory::where('user_id', auth()->id())
-                ->where('manga_slug', $slug)
+                ->whereIn('manga_slug', $historyMangaSlugs)
                 ->latest('updated_at')
                 ->get();
 
@@ -62,7 +75,7 @@ class MangaController extends Controller
             $lastRead = $histories->first();
         } else {
             $histories = collect(session('reading_history', []))
-                ->filter(fn ($item) => is_array($item) && ($item['manga_slug'] ?? '') === $slug);
+                ->filter(fn ($item) => is_array($item) && in_array($item['manga_slug'] ?? '', $historyMangaSlugs, true));
 
             $readChapterSlugs = $histories->pluck('chapter_slug')
                 ->map(fn ($chapterSlug) => trim((string) $chapterSlug, '/'))
@@ -70,7 +83,47 @@ class MangaController extends Controller
             $lastRead = $histories->first();
         }
 
-        return view('manga.show', compact('manga', 'chapters', 'slug', 'isBookmarked', 'readChapterSlugs', 'lastRead'));
+        foreach ($readChapterSlugs as $readSlug) {
+            $key = extractChapterKey($readSlug);
+            if ($key !== null) {
+                $readChapterKeys[$key] = true;
+            }
+        }
+        $readChapterKeys = array_keys($readChapterKeys);
+
+        // Resolve continueSlug against current upstream chapter list so old slugs
+        // (e.g. "dont" vs "don-t") still open cleanly without 404.
+        $continueSlug = '';
+        if (!empty($chapters)) {
+            $firstChapter = end($chapters);
+            $firstSlug = trim((string) ($firstChapter['chapter_endpoint'] ?? $firstChapter['endpoint'] ?? ''), '/');
+            $lastReadSlug = $lastRead ? trim((string) ($lastRead['chapter_slug'] ?? $lastRead->chapter_slug ?? ''), '/') : '';
+
+            if ($lastReadSlug !== '') {
+                $lastReadKey = extractChapterKey($lastReadSlug);
+                $matchedSlug = null;
+
+                foreach ($chapters as $chItem) {
+                    $chSlug = trim((string) ($chItem['chapter_endpoint'] ?? $chItem['endpoint'] ?? ''), '/');
+                    if ($chSlug === '') {
+                        continue;
+                    }
+                    if ($chSlug === $lastReadSlug) {
+                        $matchedSlug = $chSlug;
+                        break;
+                    }
+                    if ($matchedSlug === null && $lastReadKey !== null && extractChapterKey($chSlug) === $lastReadKey) {
+                        $matchedSlug = $chSlug;
+                    }
+                }
+
+                $continueSlug = $matchedSlug ?? $lastReadSlug;
+            } else {
+                $continueSlug = $firstSlug;
+            }
+        }
+
+        return view('manga.show', compact('manga', 'chapters', 'slug', 'isBookmarked', 'readChapterSlugs', 'readChapterKeys', 'lastRead', 'continueSlug'));
     }
 
     public function genre(string $genre, Request $request)

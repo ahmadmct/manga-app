@@ -86,7 +86,7 @@
                     $lastChapter = reset($chapters);
                     $firstSlug = $firstChapter['chapter_endpoint'] ?? $firstChapter['endpoint'] ?? '';
                     $lastSlug = $lastChapter['chapter_endpoint'] ?? $lastChapter['endpoint'] ?? '';
-                    $continueSlug = $lastRead ? ($lastRead['chapter_slug'] ?? $lastRead->chapter_slug ?? $firstSlug) : $firstSlug;
+                    $continueSlug = $continueSlug ?: ($lastRead ? ($lastRead['chapter_slug'] ?? $lastRead->chapter_slug ?? $firstSlug) : $firstSlug);
                 @endphp
                 <a href="{{ route('chapter.show', $continueSlug) }}" 
                    class="flex-1 bg-accent hover:bg-accent-dark text-white py-2.5 rounded-xl text-sm font-semibold text-center transition-all hover:shadow-lg hover:shadow-accent/30 flex items-center justify-center gap-2">
@@ -128,10 +128,15 @@
     <!-- Chapter List -->
     @if(!empty($chapters))
     @php
+        $readSlugLookup = array_flip($readChapterSlugs ?? []);
+        $readKeyLookup = array_flip($readChapterKeys ?? []);
         $unreadChapterCount = 0;
         foreach ($chapters as $chItem) {
             $chSlugTmp = trim(($chItem['chapter_endpoint'] ?? $chItem['endpoint'] ?? ''), '/');
-            if ($chSlugTmp && !in_array($chSlugTmp, $readChapterSlugs ?? [], true)) {
+            $chTitleTmp = $chItem['chapter_title'] ?? $chItem['title'] ?? '';
+            $chKeyTmp = extractChapterKey($chSlugTmp) ?? extractChapterKey($chTitleTmp);
+            $isReadTmp = $chSlugTmp && (isset($readSlugLookup[$chSlugTmp]) || ($chKeyTmp !== null && isset($readKeyLookup[$chKeyTmp])));
+            if ($chSlugTmp && !$isReadTmp) {
                 $unreadChapterCount++;
             }
         }
@@ -196,7 +201,8 @@
                 $chapterSlug = trim(($chapter['chapter_endpoint'] ?? $chapter['endpoint'] ?? ''), '/');
                 $chapterTitle = $chapter['chapter_title'] ?? $chapter['title'] ?? '';
                 $chapterDate = $chapter['chapter_date'] ?? $chapter['date'] ?? '';
-                $hasRead = in_array($chapterSlug, $readChapterSlugs ?? [], true);
+                $chapterKey = extractChapterKey($chapterSlug) ?? extractChapterKey($chapterTitle);
+                $hasRead = isset($readSlugLookup[$chapterSlug]) || ($chapterKey !== null && isset($readKeyLookup[$chapterKey]));
                 $chapterNumber = '';
                 if (preg_match('/(?:chapter|chap|ch)[\s._-]*(\d+(?:\.\d+)?)/i', $chapterTitle . ' ' . $chapterSlug, $m)) {
                     $chapterNumber = $m[1];
